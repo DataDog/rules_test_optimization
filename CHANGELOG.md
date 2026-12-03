@@ -15,6 +15,19 @@ versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- The language macros forward `exec_group_compatible_with` to the public test
+  target as well as the hidden one. Since Bazel 9 the test action runs in the
+  `test` exec group, which ignores `exec_compatible_with`, so the `.topt`
+  target lost the caller's execution constraints.
+
+### Changed
+
+- The sync writes its per-module files without copying the whole service
+  payload for each module and without a `mkdir` (PowerShell on Windows)
+  process per file. The generated files are unchanged.
+
 ## [2.1.0-rc.3]
 
 This candidate pins ddtest `pre-release-0de984d`. One `bazel run` of the

@@ -37,9 +37,12 @@ _WRAPPER_ONLY_ATTRS = [
     "visibility",
 ]
 
+# Since Bazel 9 a test action runs in the "test" exec group, which ignores the
+# target's exec_compatible_with, so the public label needs both.
 _SHARED_TEST_ATTRS = [
     "compatible_with",
     "exec_compatible_with",
+    "exec_group_compatible_with",
     "restricted_to",
     "target_compatible_with",
     "testonly",

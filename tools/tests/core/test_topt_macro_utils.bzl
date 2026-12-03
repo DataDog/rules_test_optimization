@@ -95,6 +95,21 @@ def _split_test_wrapper_kwargs_routes_args_to_wrapper_test(ctx):
     asserts.equals(env, None, kwargs.get("args"))
     return unittest.end(env)
 
+def _split_test_wrapper_kwargs_keeps_exec_constraints_on_both_test(ctx):
+    """Validate the public wrapper's test action keeps the caller's executors."""
+    env = unittest.begin(ctx)
+    constraints = {"test": ["//platforms:docker"]}
+    kwargs = {
+        "exec_compatible_with": ["//platforms:docker"],
+        "exec_group_compatible_with": constraints,
+    }
+    wrapper_kwargs, raw_passthrough = split_test_wrapper_kwargs_for_tests(kwargs)
+    asserts.equals(env, constraints, wrapper_kwargs.get("exec_group_compatible_with"))
+    asserts.equals(env, constraints, raw_passthrough.get("exec_group_compatible_with"))
+    asserts.equals(env, ["//platforms:docker"], wrapper_kwargs.get("exec_compatible_with"))
+    asserts.equals(env, {}, kwargs)
+    return unittest.end(env)
+
 def _explicit_payload_labels_precede_static_fallback_test(ctx):
     env = unittest.begin(ctx)
     explicit = {
@@ -172,4 +187,5 @@ merge_optional_env_defaults_preserves_explicit_value_test = unittest.make(_merge
 merge_optional_env_defaults_select_passthrough_test = unittest.make(_merge_optional_env_defaults_select_passthrough_test)
 merge_optional_env_defaults_ignores_empty_defaults_test = unittest.make(_merge_optional_env_defaults_ignores_empty_defaults_test)
 split_test_wrapper_kwargs_routes_args_to_wrapper_test = unittest.make(_split_test_wrapper_kwargs_routes_args_to_wrapper_test)
+split_test_wrapper_kwargs_keeps_exec_constraints_on_both_test = unittest.make(_split_test_wrapper_kwargs_keeps_exec_constraints_on_both_test)
 explicit_payload_labels_precede_static_fallback_test = unittest.make(_explicit_payload_labels_precede_static_fallback_test)
