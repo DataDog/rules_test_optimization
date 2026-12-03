@@ -22,7 +22,6 @@ load(
     "build_unix_read_abs_file_command_for_tests",
     "build_windows_read_abs_file_command_for_tests",
     "canonicalize_test_management_response_for_tests",
-    "clone_payload_with_detached_attributes_for_tests",
     "collect_env_for_tests",
     "collect_env_from_environ_for_tests",
     "collect_flaky_tests_modules_for_tests",
@@ -1413,74 +1412,6 @@ def _fnv1a_symbol_distinguishes_common_symbols_test(ctx):
     asserts.true(env, fnv1a_32_for_tests("abc#def") != base)
     return unittest.end(env)
 
-def _clone_payload_with_detached_attributes_test(ctx):
-    """Validate module-specific mutations do not leak to source payload."""
-    env = unittest.begin(ctx)
-    original = {
-        "data": {
-            "attributes": {
-                "tests": {
-                    "module_a": {"suite_a": ["test_a"]},
-                },
-                "modules": {
-                    "module_a": {"suite_a": {"test_a": {"properties": {"quarantined": False}}}},
-                },
-            },
-            "id": "source-data",
-        },
-        "meta": {"source": "fixture", "tags": ["a", "b"]},
-    }
-    cloned = clone_payload_with_detached_attributes_for_tests(original)
-    cloned_attrs = ((cloned.get("data") or {}).get("attributes") or {})
-    cloned_attrs["tests"] = {
-        "module_b": {"suite_b": ["test_b"]},
-    }
-    cloned_attrs["modules"] = {
-        "module_b": {"suite_b": {}},
-    }
-    cloned_meta = cloned.get("meta") or {}
-    cloned_meta["source"] = "mutated"
-    cloned_meta["tags"] = ["x"]
-
-    original_attrs = ((original.get("data") or {}).get("attributes") or {})
-    original_tests = original_attrs.get("tests") or {}
-    original_modules = original_attrs.get("modules") or {}
-    asserts.true(env, original_tests.get("module_a") != None)
-    asserts.equals(env, None, original_tests.get("module_b"))
-    asserts.true(env, original_modules.get("module_a") != None)
-    asserts.equals(env, None, original_modules.get("module_b"))
-    original_meta = original.get("meta") or {}
-    asserts.equals(env, "fixture", original_meta.get("source"))
-    asserts.equals(env, ["a", "b"], original_meta.get("tags"))
-    return unittest.end(env)
-
-def _clone_payload_with_nested_structure_test(ctx):
-    """Validate detached clone keeps nested structures isolated."""
-    env = unittest.begin(ctx)
-    original = {
-        "data": {
-            "attributes": {
-                "tests": {"module_a": {"suite_a": ["test_a"]}},
-                "modules": {"module_a": {"suite_a": {"test_a": {"properties": {"quarantined": False}}}}},
-            },
-        },
-    }
-    cloned = clone_payload_with_detached_attributes_for_tests(original)
-    cloned_tests = (((cloned.get("data") or {}).get("attributes") or {}).get("tests") or {})
-    cloned_modules = (((cloned.get("data") or {}).get("attributes") or {}).get("modules") or {})
-    cloned_tests["module_a"]["suite_a"].append("test_b")
-    cloned_modules["module_a"]["suite_a"]["test_a"]["properties"]["quarantined"] = True
-
-    original_tests = (((original.get("data") or {}).get("attributes") or {}).get("tests") or {})
-    original_modules = (((original.get("data") or {}).get("attributes") or {}).get("modules") or {})
-    asserts.equals(env, ["test_a"], original_tests.get("module_a").get("suite_a"))
-    asserts.equals(
-        env,
-        False,
-        original_modules.get("module_a").get("suite_a").get("test_a").get("properties").get("quarantined"),
-    )
-    return unittest.end(env)
-
 def _example_stub_includes_manifest_in_files_test(ctx):
     """Ensure stub test_optimization_files includes manifest for contract parity."""
     env = unittest.begin(ctx)
@@ -2413,8 +2344,6 @@ collect_flaky_tests_modules_defensive_shape_test = unittest.make(_collect_flaky_
 export_bzl_manifest_path_test = unittest.make(_export_bzl_manifest_path_test)
 export_bzl_escaping_test = unittest.make(_export_bzl_escaping_test)
 fnv1a_symbol_distinguishes_common_symbols_test = unittest.make(_fnv1a_symbol_distinguishes_common_symbols_test)
-clone_payload_with_detached_attributes_test = unittest.make(_clone_payload_with_detached_attributes_test)
-clone_payload_with_nested_structure_test = unittest.make(_clone_payload_with_nested_structure_test)
 example_stub_includes_manifest_in_files_test = unittest.make(_example_stub_includes_manifest_in_files_test)
 example_stub_manifest_content_matches_sync_contract_test = unittest.make(_example_stub_manifest_content_matches_sync_contract_test)
 example_stub_context_contains_doctor_metadata_test = unittest.make(_example_stub_context_contains_doctor_metadata_test)

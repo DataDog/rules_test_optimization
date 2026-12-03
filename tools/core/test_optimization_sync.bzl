@@ -314,10 +314,6 @@ def _fnv1a_32(value):
         h = (h * 16777619) & 0xffffffff
     return h
 
-def _clone_payload_with_detached_attributes(obj):
-    """Deep-clone payload object so module mutations never leak to source."""
-    return _clone_json_like(obj)
-
 def _clone_json_like(value):
     """Clone dict/list payload nodes via JSON round-trip; scalars pass through."""
     if _is_dict(value) or type(value) == type([]):
@@ -342,6 +338,9 @@ def _api_key_fingerprint(api_key):
 
 def _ensure_parent_directory(ctx, path, debug):
     """Ensure parent directory exists for a generated output file path.
+
+    Only paths that a subprocess such as curl writes need it: ctx.file creates
+    its own parent directories, and this helper costs a process per call.
 
     This helper is cross-platform: Unix uses `mkdir -p`; Windows uses
     PowerShell `New-Item -ItemType Directory -Force`.
@@ -692,19 +691,16 @@ def _split_json_payload_by_module(
 
         # Build a per-module JSON that preserves the full original shape
         # and only narrows data.attributes.<module_key> to the single module.
-        new_obj = _clone_payload_with_detached_attributes(obj)
-        data_obj2 = new_obj.get("data")
-        if not _is_dict(data_obj2):
-            data_obj2 = {}
-            new_obj["data"] = data_obj2
-        attrs_obj2 = data_obj2.get("attributes")
-        if not _is_dict(attrs_obj2):
-            attrs_obj2 = {}
-            data_obj2["attributes"] = attrs_obj2
+        # Copy only the envelopes on that path: deep-copying the whole service
+        # payload for every module costs modules x payload size.
+        attrs_obj2 = dict(attrs_obj)
         attrs_obj2[module_key] = module_content
-        mod_obj = new_obj
+        data_obj2 = dict(data_obj)
+        data_obj2["attributes"] = attrs_obj2
+        mod_obj = dict(obj)
+        mod_obj["data"] = data_obj2
 
-        _ensure_parent_directory(ctx, out_file, debug)
+        # ctx.file creates the module directory, without a process per module.
         ctx.file(out_file, json.encode(mod_obj) + "\n")
         log_debug(
             debug,
@@ -821,11 +817,10 @@ def _split_flaky_tests_by_module(ctx, flaky_tests_file, debug, label_map = None,
         per_module_dir = ("%s/%s" % (base_dir, ("module_%s" % label))) if base_dir else ("module_%s" % label)
         out_file = per_module_dir + "/flaky_tests.json"
 
-        # Clone full response envelope and replace only `data` with filtered entries
-        new_obj = _clone_json_like(obj)
+        # Share the response envelope and replace only `data` with filtered entries
+        new_obj = dict(obj)
         new_obj["data"] = entries
 
-        _ensure_parent_directory(ctx, out_file, debug)
         ctx.file(out_file, json.encode(new_obj) + "\n")
         log_debug(
             debug,
@@ -1645,7 +1640,7 @@ def _explicit_runtime_module_path(ctx, runtime_name):
         return env_value
     return (ctx.attr.runtime_module_path or "").strip()
 
-def _write_disabled_repository(ctx, out_dir, env_data, debug):
+def _write_disabled_repository(ctx, out_dir, env_data):
     """Write a complete no-fetch repository with stable public labels."""
     settings_file = "%s/cache/http/settings.json" % out_dir
     known_tests_file = "%s/cache/http/known_tests.json" % out_dir
@@ -1654,9 +1649,6 @@ def _write_disabled_repository(ctx, out_dir, env_data, debug):
     manifest_file = "%s/manifest.txt" % out_dir
     context_file = "%s/context.json" % out_dir
     telemetry_facts_file = "%s/telemetry_facts.json" % out_dir
-    for output_file in [settings_file, known_tests_file, test_management_file, flaky_tests_file, manifest_file, context_file, telemetry_facts_file]:
-        _ensure_parent_directory(ctx, output_file, debug)
-
     repo_name = getattr(ctx.attr, "repo_name", None) or ctx.name or ""
     runtime_name = (ctx.attr.runtime_name or "").strip()
     runtime_module_path = _explicit_runtime_module_path(ctx, runtime_name)
@@ -2000,7 +1992,6 @@ is_test_optimization_enabled_for_tests = _is_test_optimization_enabled
 repository_environ_for_tests = _TEST_OPTIMIZATION_REPOSITORY_ENVIRON
 resolve_service_and_environment_for_tests = _resolve_service_and_environment
 fnv1a_32_for_tests = _fnv1a_32
-clone_payload_with_detached_attributes_for_tests = _clone_payload_with_detached_attributes
 canonicalize_test_management_response_for_tests = _canonicalize_test_management_response
 http_connect_timeout_seconds_for_tests = HTTP_CONNECT_TIMEOUT_SECONDS
 http_max_time_seconds_for_tests = HTTP_MAX_TIME_SECONDS
@@ -2742,7 +2733,6 @@ def _impl(ctx):
     #   on the repository_rule to keep Bazel cache keys correct.
     # - When adding new generated files, preserve deterministic ordering and
     #   stable public labels to avoid downstream breakage.
-    debug = resolve_log_level(ctx.os.environ, ctx.attr.debug) == "DEBUG"
     _log_info(ctx, "Starting repository rule implementation")
     _report_progress(ctx, "test_optimization_sync: starting")
 
@@ -2763,7 +2753,7 @@ def _impl(ctx):
         # path deliberately never calls `_collect_env` or local Git helpers.
         _apply_dd_git_overrides(disabled_env_data, ctx.os.environ)
         _normalize_env_data(disabled_env_data)
-        _write_disabled_repository(ctx, out_dir, disabled_env_data, debug)
+        _write_disabled_repository(ctx, out_dir, disabled_env_data)
         _log_info(ctx, "Test Optimization disabled; wrote no-fetch repository stubs")
         _report_progress(ctx, "test_optimization_sync: disabled")
         return
@@ -3340,19 +3330,16 @@ def _materialize_enabled_context(ctx, spec, emit_surface = True):
             if not known_by_label.get(lab):
                 per_dir = ("%s/%s" % (out_dir, ("module_%s" % lab)))
                 kfile = per_dir + "/known_tests.json"
-                _ensure_parent_directory(ctx, kfile, debug)
                 ctx.file(kfile, '{"data": {"attributes": {"tests": {}}}}\n')
                 known_by_label[lab] = kfile
             if not tm_by_label.get(lab):
                 per_dir = ("%s/%s" % (out_dir, ("module_%s" % lab)))
                 tfile = per_dir + "/test_management.json"
-                _ensure_parent_directory(ctx, tfile, debug)
                 ctx.file(tfile, '{"data": {"attributes": {"modules": {}}}}\n')
                 tm_by_label[lab] = tfile
             if not flaky_by_label.get(lab):
                 per_dir = ("%s/%s" % (out_dir, ("module_%s" % lab)))
                 ffile = per_dir + "/flaky_tests.json"
-                _ensure_parent_directory(ctx, ffile, debug)
                 ctx.file(ffile, '{"data": []}\n')
                 flaky_by_label[lab] = ffile
 

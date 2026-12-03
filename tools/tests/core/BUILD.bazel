@@ -126,8 +126,6 @@ load(
     "apply_dd_git_overrides_test",
     "apply_github_event_payload_defensive_test",
     "build_context_tags_test",
-    "clone_payload_with_detached_attributes_test",
-    "clone_payload_with_nested_structure_test",
     "collect_env_ctx_git_fallback_test",
     "collect_env_ctx_wrapper_test",
     "collect_env_from_environ_empty_test",
@@ -244,6 +242,7 @@ load(
     "merge_optional_env_defaults_none_env_test",
     "merge_optional_env_defaults_preserves_explicit_value_test",
     "merge_optional_env_defaults_select_passthrough_test",
+    "split_test_wrapper_kwargs_keeps_exec_constraints_on_both_test",
     "split_test_wrapper_kwargs_routes_args_to_wrapper_test",
 )
 load(
@@ -1035,6 +1034,12 @@ normalize_ref_edge_cases_test(
     timeout = "short",
 )
 
+split_test_wrapper_kwargs_keeps_exec_constraints_on_both_test(
+    name = "split_test_wrapper_kwargs_keeps_exec_constraints_on_both_test",
+    size = "small",
+    timeout = "short",
+)
+
 split_test_wrapper_kwargs_routes_args_to_wrapper_test(
     name = "split_test_wrapper_kwargs_routes_args_to_wrapper_test",
     size = "small",
@@ -1239,18 +1244,6 @@ export_bzl_escaping_test(
 
 fnv1a_symbol_distinguishes_common_symbols_test(
     name = "fnv1a_symbol_distinguishes_common_symbols_test",
-    size = "small",
-    timeout = "short",
-)
-
-clone_payload_with_detached_attributes_test(
-    name = "clone_payload_with_detached_attributes_test",
-    size = "small",
-    timeout = "short",
-)
-
-clone_payload_with_nested_structure_test(
-    name = "clone_payload_with_nested_structure_test",
     size = "small",
     timeout = "short",
 )
@@ -1871,8 +1864,6 @@ test_suite(
         ":bash_curl_retry_flags_test",
         ":build_multi_sync_specs_deduplicates_sanitized_service_keys_test",
         ":build_multi_sync_specs_propagates_non_default_enablement_test",
-        ":clone_payload_with_detached_attributes_test",
-        ":clone_payload_with_nested_structure_test",
         ":codeowners_compile_regex_edge_cases_test",
         ":codeowners_compile_regex_test",
         ":codeowners_derived_candidate_filter_test",
