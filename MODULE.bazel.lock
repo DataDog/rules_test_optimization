@@ -207,7 +207,7 @@
   "moduleExtensions": {
     "//tools/core:ddtest_extension.bzl%ddtest": {
       "general": {
-        "bzlTransitiveDigest": "Gh/FptNWhZ20pYDnE1b2F1368hQ1ohO7TdPz+G5G6U4=",
+        "bzlTransitiveDigest": "S8hXNULZXtnnpD/SDuAR3UP+ES3KFbSuP5NVipKg15g=",
         "usagesDigest": "s5AsC+xDpJmJZsfFPhThoC2lY/Gy7d9Ylv3yYZRHDoA=",
         "recordedInputs": [],
         "generatedRepoSpecs": {

@@ -170,15 +170,27 @@ class PostProcessDoctorTests(unittest.TestCase):
         self.assertEqual(runs[True][3]["doctor"]["result"], runs[False][3]["doctor"]["result"])
 
     def test_an_output_with_nothing_to_upload_is_checked(self) -> None:
+        # A test process that dies or never runs a test writes no test
+        # payloads: that is the test's outcome, so the doctor warns.
         def populate(root: Path) -> None:
             _output(root, "a")
             _output(root, "empty", payload=False)
 
         runs = self.both(populate)
+        for post_process, (rc, _summary, diagnostics, report) in runs.items():
+            with self.subTest(post_process=post_process):
+                self.assertEqual(0, rc, diagnostics)
+                self.assertIn(_PREFIX + "warning: missing test payloads under ROOT/bazel-testlogs/pkg/empty/test.outputs; "
+                              "its test process wrote no Test Optimization results", diagnostics)
+                self.assertEqual(("ok", 0), (report["doctor"]["status"], report["doctor"]["exit_code"]))
+        self.assertEqual(self.doctor_lines(runs[True][2]), self.doctor_lines(runs[False][2]))
+
+    def test_an_invocation_without_any_payload_fails(self) -> None:
+        runs = self.both(lambda root: _output(root, "empty", payload=False))
         for post_process, (rc, _summary, diagnostics, _report) in runs.items():
             with self.subTest(post_process=post_process):
                 self.assertEqual(1, rc, diagnostics)
-                self.assertIn(_PREFIX + "missing JSON payloads under ", diagnostics)
+                self.assertIn(_PREFIX + "missing JSON payloads under ROOT/bazel-testlogs/pkg/empty/test.outputs", diagnostics)
         self.assertEqual(self.doctor_lines(runs[True][2]), self.doctor_lines(runs[False][2]))
 
     def test_the_doctor_report_accounts_for_expected_targets_and_the_bep(self) -> None:

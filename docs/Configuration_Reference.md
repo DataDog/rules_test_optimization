@@ -227,6 +227,7 @@ accepts:
 | `topt_data` | required | Single-service dict from `@<repo>//:export.bzl`, the multi-service `topt_data_by_service` mapping, or a local-static descriptor (below) |
 | `topt_service` | `None` | With the multi-service mapping, the raw or sanitized service key to use |
 | `module_label_override` | `None` | Sanitized module label suffix to use when automatic module detection does not match |
+| `package_importpath` | `None` | Import path of the package under test, for a test that sets neither `importpath` nor `embed`: it selects that package's payloads instead of the import path that rules_go derives from the hidden test's label, and Mini reports the label-derived package under it (`_test` kept for an external test package) through `DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS`. Ignored when the test sets `importpath` or `embed` |
 | `stage_sources` | `False` | Stage direct `srcs` and `embedsrcs` in runtime runfiles so the test can open its source files for metadata such as `test.source.end`. Sets `rundir` to `.` unless the caller sets `rundir` |
 | `ci_visibility_enabled` | `True` | Set `DD_CIVISIBILITY_ENABLED=parent`: instrument the test process; ordinary subprocesses inherit `false` after Mini starts. Mini's managed retries still run. Set `False` only when the caller owns that variable |
 | `enable_test_binary_linker_optimization` | `True` | Add `-s -w` to the hidden test's `gc_linkopts` where rules_go does not already strip (see below) |
@@ -588,7 +589,7 @@ payloads.
 | `runtime_selection` | bool | `False` | Require repeatable runtime `--expected-target` and `--context-entry` arguments instead of configured expected/context inputs |
 | `require_git_metadata` | bool | `True` | Require `git.repository_url`, `git.commit.sha`, and `git.branch` or `git.tag` in synced context data |
 | `require_bazel_metadata` | bool | `True` | Require `bazel_target_metadata.json` next to selected payload outputs |
-| `require_json_payloads` | bool | `True` | Require parseable `.json` payload files |
+| `require_json_payloads` | bool | `True` | Require parseable `.json` payload files. An output without test payloads, from a test process that died or ran no test, only warns (`missing test payloads under <output>`); the doctor fails when no selected output has any JSON payload |
 | `forbid_full_bundle_no_match` | bool | `True` | Fail when Go metadata reports `bazel.go.payload_selection = "full_bundle_no_match"`. Valid selection values are `module`, `module_override`, `full_bundle_disabled`, `full_bundle_importpath_miss`, and `full_bundle_no_match`; the last one is accepted only when this attr is `False` |
 | `forbid_msgpack_payloads` | bool | `True` | Fail when tests emitted `.msgpack` or `.msgpack.gz` payloads instead of Bazel JSON payload files |
 | `forbid_dd_git_test_env` | bool | `True` | Fail when workspace `.bazelrc` files pass sync metadata, upload credentials, or upload endpoints through `--test_env`; use `--repo_env` for sync metadata and pass credentials only to the uploader runtime |

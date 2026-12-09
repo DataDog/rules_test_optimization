@@ -75,7 +75,7 @@ load(
 load("@io_bazel_rules_go//go:def.bzl", "go_test")
 load("//:topt_go_ddtest.bzl", "MINI_TESTOPT", "ddtest_go_test", "topt_go_ddtest_registration")
 load("//:topt_go_ddtest_restore.bzl", ddtest_go_restore_test = "ddtest_go_test")
-load("//:topt_go_infer.bzl", "topt_go_bazel_metadata", "topt_go_payloads_selector")
+load("//:topt_go_infer.bzl", "go_runtime_module_identifiers_for_tests", "topt_go_bazel_metadata", "topt_go_payloads_selector")
 
 _service_mapping_entries = service_mapping_entries
 _normalize_user_data = normalize_user_data
@@ -306,6 +306,9 @@ def dd_topt_go_test(
         topt_service = None,
         # Auto-select per-module known_tests/test_management group based on Go package import path
         module_label_override = None,
+        # Optional: the import path of the package under test, for tests that
+        # embed no library and so get rules_go's label-derived import path.
+        package_importpath = None,
         # Optional: stage direct test sources in runtime runfiles so Mini can
         # open them for AST-derived metadata such as test.source.end.
         stage_sources = False,
@@ -346,6 +349,11 @@ def dd_topt_go_test(
         If sanitization collisions exist, pass the deduped key (for example "go_service_2").
       module_label_override: Optional override for the sanitized module label suffix when the
         automatic detection doesn't match the expected module name.
+      package_importpath: Optional import path of the package under test. When
+        the test sets neither `importpath` nor `embed`, rules_go names its
+        packages after the hidden raw go_test label; this path selects the
+        module's payloads instead, and Mini reports that label-derived module
+        under it, as dd-trace-go would for the package.
       stage_sources: Optional boolean that stages direct `srcs` and `embedsrcs`
         into runtime runfiles so Mini can open source files for
         AST-derived metadata. When enabled, the macro defaults `rundir` to `.`
@@ -459,7 +467,9 @@ def dd_topt_go_test(
     _go = _runtimes.get("go") if _is_dict(_runtimes) else {}
     if not _is_dict(_go):
         _go = {}
-    uses_inference = bool(explicit_importpath) or bool(embed_labels)
+    if explicit_importpath or embed_labels:
+        package_importpath = None
+    uses_inference = bool(explicit_importpath) or bool(embed_labels) or bool(package_importpath)
     if is_local_static:
         include_per_module_files = True
     elif uses_inference:
@@ -522,7 +532,8 @@ def dd_topt_go_test(
     # it derives the importpath from the go_test package and target name.
     pkg_path = native.package_name()
     raw_name = name + "__raw_go_test"
-    fallback_importpath = explicit_importpath or _rules_go_inferred_importpath(pkg_path, raw_name)
+    rules_go_importpath = explicit_importpath or _rules_go_inferred_importpath(pkg_path, raw_name)
+    fallback_importpath = package_importpath or rules_go_importpath
 
     selector_name = name + "_topt_payloads"
     metadata_name = name + "_topt_bazel_metadata"
@@ -625,6 +636,11 @@ def dd_topt_go_test(
     }
     if ci_visibility_enabled:
         required_env["DD_CIVISIBILITY_ENABLED"] = "parent"
+    if package_importpath:
+        required_env["DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS"] = "%s=%s" % (
+            go_runtime_module_identifiers_for_tests(rules_go_importpath)[0],
+            go_runtime_module_identifiers_for_tests(package_importpath)[0],
+        )
     env = _merge_user_env(
         user_env,
         required_env,
