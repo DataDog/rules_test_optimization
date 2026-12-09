@@ -66,10 +66,10 @@ The sync rule creates `@test_optimization_data//` containing:
 - `BUILD` with public filegroups (`:test_optimization_files`, `:test_optimization_context`, `:module_<sanitized>`).
 - `export.bzl` exporting the `topt_data` dict for macros.
 - `.testoptimization/cache/http/settings.json`, `.testoptimization/cache/http/known_tests.json`, `.testoptimization/cache/http/test_management.json`, `.testoptimization/cache/http/flaky_tests.json`, `.testoptimization/manifest.txt`, `.testoptimization/context.json`, `.testoptimization/telemetry_facts.json`.
-- `.testoptimization/module_<sanitized>/` per-module splits for cache efficiency.
+- `.testoptimization/module_<sanitized>/` per-module splits for cache efficiency; Go module groups also carry their own `settings.json`.
 
 ## Key Design Patterns
-- **Per-module splitting**: known tests, test management, and flaky tests data are split by module to reduce cache invalidation.
+- **Per-module splitting**: known tests, test management, and flaky tests data are split by module to reduce cache invalidation. For Go, each module group's `settings.json` also leaves out what Mini ignores in Bazel and keeps the attempt-to-fix retry count only for a module with an attempt-to-fix test.
 - **Sanitization**: module names are converted into Bazel-safe labels using `sanitize_label_fragment()` (lowercase, `[a-z0-9_]` only, deterministic suffixes).
 - **Go importpath inference**: `topt_go_payloads_selector` mirrors rules_go importpath logic (explicit `importpath` > `embed` provider > fallback `<module>/<package>`).
 - **Upstream rules_go**: the repository root pins upstream `rules_go` as a dev-only dependency named `io_bazel_rules_go`, the name that the instrumented SDK repositories load; consumer-facing core usage remains rules_go-free.

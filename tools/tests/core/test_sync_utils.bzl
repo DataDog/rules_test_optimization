@@ -38,6 +38,7 @@ load(
     "first_env_for_tests",
     "first_env_from_environ_for_tests",
     "fnv1a_32_for_tests",
+    "go_settings_for_tests",
     "http_execute_timeout_buffer_seconds_for_tests",
     "http_execute_timeout_seconds_for_tests",
     "http_max_time_seconds_for_tests",
@@ -1394,6 +1395,48 @@ def _export_bzl_escaping_test(ctx):
     asserts.true(env, "\"sanitized_module_path\": \"ruby\\\\sanitized\"" in content)
     return unittest.end(env)
 
+def _go_settings(attributes):
+    return {"data": {"id": "settings", "type": "ci_app_tracers_test_service_settings", "attributes": attributes}}
+
+def _go_management(properties):
+    return {"data": {"attributes": {"modules": {"example.com/pkg": {"suites": {"pkg_test.go": {"tests": {"TestA": {"properties": properties}}}}}}}}}
+
+def _go_settings_drop_what_mini_ignores_test(ctx):
+    """Go tests' settings omit what Mini ignores in Bazel, so it changes no cache key."""
+    env = unittest.begin(ctx)
+    settings = _go_settings({"di_enabled": True, "tests_skipping": True, "impacted_tests_enabled": True, "known_tests_enabled": True})
+    got = go_settings_for_tests(settings, _go_management({}))
+    asserts.equals(env, {"data": {"attributes": {"tests_skipping": False, "impacted_tests_enabled": False, "known_tests_enabled": True}}}, got)
+    asserts.equals(env, True, settings["data"]["attributes"]["di_enabled"], "the response itself changed")
+    return unittest.end(env)
+
+def _go_settings_attempt_to_fix_count_test(ctx):
+    """Only a package with an attempt-to-fix test keeps the retry count."""
+    env = unittest.begin(ctx)
+    management = {"enabled": True, "attempt_to_fix_retries": 7}
+    for properties, keeps in [
+        ({"attempt_to_fix": True}, True),
+        ({"quarantined": True}, False),
+        ({}, False),
+    ]:
+        got = go_settings_for_tests(_go_settings({"test_management": dict(management)}), _go_management(properties))
+        asserts.equals(env, keeps, "attempt_to_fix_retries" in got["data"]["attributes"]["test_management"], "properties %s" % properties)
+    disabled = go_settings_for_tests(_go_settings({"test_management": {"enabled": False, "attempt_to_fix_retries": 7}}), _go_management({"attempt_to_fix": True}))
+    asserts.false(env, "attempt_to_fix_retries" in disabled["data"]["attributes"]["test_management"])
+
+    # An unexpected catalog shape keeps the count, conservatively.
+    for unexpected in [{"data": []}, {"data": {"attributes": {"modules": {"example.com/pkg": []}}}}, _go_management([])]:
+        got = go_settings_for_tests(_go_settings({"test_management": dict(management)}), unexpected)
+        asserts.equals(env, 7, got["data"]["attributes"]["test_management"].get("attempt_to_fix_retries"), "catalog %s" % unexpected)
+    return unittest.end(env)
+
+def _go_settings_without_attributes_test(ctx):
+    """Settings without attributes pass through unchanged."""
+    env = unittest.begin(ctx)
+    for settings in [{"data": None}, {"data": {"attributes": []}}, {}]:
+        asserts.equals(env, settings, go_settings_for_tests(settings, _go_management({})))
+    return unittest.end(env)
+
 def _fnv1a_symbol_distinguishes_common_symbols_test(ctx):
     """Validate FNV-1a determinism and common-symbol distinction."""
     env = unittest.begin(ctx)
@@ -2344,6 +2387,9 @@ collect_flaky_tests_modules_defensive_shape_test = unittest.make(_collect_flaky_
 export_bzl_manifest_path_test = unittest.make(_export_bzl_manifest_path_test)
 export_bzl_escaping_test = unittest.make(_export_bzl_escaping_test)
 fnv1a_symbol_distinguishes_common_symbols_test = unittest.make(_fnv1a_symbol_distinguishes_common_symbols_test)
+go_settings_drop_what_mini_ignores_test = unittest.make(_go_settings_drop_what_mini_ignores_test)
+go_settings_attempt_to_fix_count_test = unittest.make(_go_settings_attempt_to_fix_count_test)
+go_settings_without_attributes_test = unittest.make(_go_settings_without_attributes_test)
 example_stub_includes_manifest_in_files_test = unittest.make(_example_stub_includes_manifest_in_files_test)
 example_stub_manifest_content_matches_sync_contract_test = unittest.make(_example_stub_manifest_content_matches_sync_contract_test)
 example_stub_context_contains_doctor_metadata_test = unittest.make(_example_stub_context_contains_doctor_metadata_test)

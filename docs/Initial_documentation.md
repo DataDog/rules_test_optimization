@@ -168,7 +168,12 @@ doctor/uploader context rather than a test input.
 
 Each selected target consumes only its context's settings and matching module
 label. A module payload change invalidates targets in that module; a context
-settings change invalidates all targets in that context; unrelated services
+settings change invalidates all targets in that context, except that a Go
+module group reads its own `settings.json`, exposed at the canonical
+`cache/http/settings.json` path: it leaves out `di_enabled` and turns off test
+skipping and impacted tests, which Mini ignores or disables in Bazel, and keeps
+the attempt-to-fix retry count only for a module with an attempt-to-fix test,
+so a change to those fields keeps the other modules' cache hits; unrelated services
 remain cache hits. Doctor and uploader consume the aggregate context target,
 whose virtual context keys preserve exact per-payload enrichment.
 

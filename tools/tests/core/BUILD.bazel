@@ -165,6 +165,9 @@ load(
     "fnv1a_symbol_distinguishes_common_symbols_test",
     "go_grouped_payload_split_test",
     "go_module_group_members_test",
+    "go_settings_attempt_to_fix_count_test",
+    "go_settings_drop_what_mini_ignores_test",
+    "go_settings_without_attributes_test",
     "http_execute_timeout_seconds_test",
     "load_github_event_payload_ctx_test",
     "local_git_metadata_detached_head_has_no_branch_test",
@@ -1248,6 +1251,24 @@ fnv1a_symbol_distinguishes_common_symbols_test(
     timeout = "short",
 )
 
+go_settings_drop_what_mini_ignores_test(
+    name = "go_settings_drop_what_mini_ignores_test",
+    size = "small",
+    timeout = "short",
+)
+
+go_settings_attempt_to_fix_count_test(
+    name = "go_settings_attempt_to_fix_count_test",
+    size = "small",
+    timeout = "short",
+)
+
+go_settings_without_attributes_test(
+    name = "go_settings_without_attributes_test",
+    size = "small",
+    timeout = "short",
+)
+
 example_stub_includes_manifest_in_files_test(
     name = "example_stub_includes_manifest_in_files_test",
     size = "small",
@@ -1940,6 +1961,9 @@ test_suite(
         ":go_missing_git_commit_failure_test",
         ":go_missing_rules_go_repo_failure_test",
         ":go_module_group_members_test",
+        ":go_settings_attempt_to_fix_count_test",
+        ":go_settings_drop_what_mini_ignores_test",
+        ":go_settings_without_attributes_test",
         ":http_execute_timeout_seconds_test",
         ":invalid_manifest_failure_test",
         ":invalid_service_derivation_failure_test",

@@ -84,6 +84,7 @@ def selected_payload_runfiles(files, include_flaky_tests = False):
     """Return selected payload files and canonical cache/http runfiles aliases."""
     selected_files = []
     settings_file = None
+    manifest_file = None
     known_tests_file = None
     test_management_file = None
     flaky_tests_file = None
@@ -93,7 +94,9 @@ def selected_payload_runfiles(files, include_flaky_tests = False):
             continue
         selected_files.append(file)
 
-        if file.basename == "settings.json":
+        if file.basename == "manifest.txt":
+            manifest_file = file
+        elif file.basename == "settings.json":
             settings_file = file
         elif file.basename == "known_tests.json":
             known_tests_file = file
@@ -105,7 +108,10 @@ def selected_payload_runfiles(files, include_flaky_tests = False):
     if settings_file == None:
         return struct(files = selected_files, root_symlinks = {}, symlinks = {})
 
-    cache_http_dir = "/".join(settings_file.short_path.split("/")[:-1])
+    if manifest_file:
+        cache_http_dir = "/".join(manifest_file.short_path.split("/")[:-1]) + "/cache/http"
+    else:
+        cache_http_dir = "/".join(settings_file.short_path.split("/")[:-1])
     if not cache_http_dir:
         return struct(files = selected_files, root_symlinks = {}, symlinks = {})
 
@@ -122,6 +128,7 @@ def selected_payload_runfiles(files, include_flaky_tests = False):
             else:
                 symlinks[canonical_path] = file
 
+    maybe_add("settings.json", settings_file)
     maybe_add("known_tests.json", known_tests_file)
     maybe_add("test_management.json", test_management_file)
     if include_flaky_tests:

@@ -1017,6 +1017,56 @@ def _canonicalize_test_management_response(obj):
         data["id"] = "1"
     return normalized
 
+def _go_payload_needs_attempt_to_fix_count(payload):
+    # Keep the count conservatively if the backend returns an unexpected shape.
+    modules = payload
+    for key in ["data", "attributes", "modules"]:
+        modules = modules.get(key, {})
+        if not _is_dict(modules):
+            return True
+    for module in modules.values():
+        if not _is_dict(module):
+            return True
+        suites = module.get("suites", {})
+        if not _is_dict(suites):
+            return True
+        for suite in suites.values():
+            if not _is_dict(suite):
+                return True
+            tests = suite.get("tests", {})
+            if not _is_dict(tests):
+                return True
+            for test in tests.values():
+                if not _is_dict(test):
+                    return True
+                properties = test.get("properties", {})
+                if not _is_dict(properties) or properties.get("attempt_to_fix") == True:
+                    return True
+    return False
+
+def _go_settings_for_payload(settings_obj, test_management_obj):
+    """Keep cacheable settings aligned with the selected Go management payload."""
+    data = settings_obj.get("data")
+    attributes = data.get("attributes") if _is_dict(data) else None
+    if not _is_dict(attributes):
+        return _clone_json_like(settings_obj)
+    attributes = _clone_json_like(attributes)
+
+    # Mini ignores DI and disables these features in Bazel payload-file mode.
+    attributes.pop("di_enabled", None)
+    attributes["tests_skipping"] = False
+    attributes["impacted_tests_enabled"] = False
+
+    management = attributes.get("test_management")
+    if _is_dict(management):
+        if management.get("enabled") != True or not _go_payload_needs_attempt_to_fix_count(test_management_obj):
+            management.pop("attempt_to_fix_retries", None)
+
+    # The Go settings decoder consumes attributes, not the response identity.
+    return {"data": {"attributes": attributes}}
+
+go_settings_for_tests = _go_settings_for_payload
+
 def _parse_curl_time_ms(value):
     """Convert a curl-style seconds string into integer milliseconds."""
     text = (value or "").strip()
@@ -3090,6 +3140,10 @@ def _materialize_enabled_context(ctx, spec, emit_surface = True):
         group_members_by_module = group_members_by_module,
     )
 
+    if runtime_name == "go":
+        management_obj = _decode_json_object_or_fail(ctx.read(ctx.path(test_management_file)), test_management_file)
+        ctx.file(settings_file, json.encode(_go_settings_for_payload(settings_obj, management_obj)) + "\n")
+
     # Build and write context.json (non-secret metadata) under `out_dir`
     # so all manifest-relative payload files share a single root.
     context_tags = _build_context_tags(
@@ -3349,9 +3403,14 @@ def _materialize_enabled_context(ctx, spec, emit_surface = True):
             known_tests_file = known_by_label.get(lab)
             test_management_file = tm_by_label.get(lab)
             flaky_tests_file = flaky_by_label.get(lab)
+            module_settings_file = settings_file
+            if runtime_name == "go":
+                module_settings_file = "%s/module_%s/settings.json" % (out_dir, lab)
+                management_obj = _decode_json_object_or_fail(ctx.read(ctx.path(test_management_file)), test_management_file)
+                ctx.file(module_settings_file, json.encode(_go_settings_for_payload(settings_obj, management_obj)) + "\n")
             build_content += ("\ntopt_module_files(\n" +
                               ('    name = "module_%s",\n' % lab) +
-                              ("    settings = %s,\n" % _bzl_string_literal(settings_file)) +
+                              ("    settings = %s,\n" % _bzl_string_literal(module_settings_file)) +
                               ("    manifest = %s,\n" % _bzl_string_literal(manifest_file)) +
                               (("    known_tests = %s,\n" % _bzl_string_literal(known_tests_file)) if known_tests_file else "") +
                               (("    test_management = %s,\n" % _bzl_string_literal(test_management_file)) if test_management_file else "") +

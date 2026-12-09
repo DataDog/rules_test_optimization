@@ -15,6 +15,16 @@ versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Go module groups get their own `settings.json`. It leaves out `di_enabled`
+  and turns off test skipping and impacted tests, which Mini ignores or
+  disables in Bazel, and keeps the attempt-to-fix retry count only for a
+  module with an attempt-to-fix test, so a backend settings change that a
+  module's tests do not read no longer invalidates their Bazel cache. The
+  selector exposes the group's settings at the canonical
+  `cache/http/settings.json` path, which it now derives from the manifest.
+
 ### Fixed
 
 - The language macros forward `exec_group_compatible_with` to the public test

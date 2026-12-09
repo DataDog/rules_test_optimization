@@ -55,6 +55,23 @@ _cache_payload = rule(
     implementation = _cache_payload_impl,
 )
 
+def _module_settings_payload_impl(ctx):
+    """Create a Go module group with its own settings, as the sync writes it."""
+    base = ctx.label.name + "/.testoptimization/"
+    files = [
+        ctx.actions.declare_file(base + "manifest.txt"),
+        ctx.actions.declare_file(base + "module_selected/settings.json"),
+        ctx.actions.declare_file(base + "cache/http/module_selected/known_tests.json"),
+        ctx.actions.declare_file(base + "cache/http/module_selected/test_management.json"),
+    ]
+    for file in files:
+        ctx.actions.write(file, "{}\n")
+    return [DefaultInfo(files = depset(files), runfiles = ctx.runfiles(files = files))]
+
+_module_settings_payload = rule(
+    implementation = _module_settings_payload_impl,
+)
+
 def selector_payload_fixture_targets():
     """Shared marker and embed fixtures used by selector tests."""
     _payload_marker(
@@ -103,6 +120,9 @@ def selector_payload_fixture_targets():
     )
     _cache_payload(
         name = "module_example_com_cache_pkg",
+    )
+    _module_settings_payload(
+        name = "module_example_com_settings_pkg",
     )
     go_library(
         name = "explicit_embed_library",
@@ -333,6 +353,19 @@ def selector_omits_flaky_tests_target(name, tags = None):
         tags = tags,
     )
 
+def selector_module_settings_target(name, tags = None):
+    """A Go module group's own settings take the canonical settings path."""
+    topt_go_payloads_selector(
+        name = name,
+        explicit_importpath = "example.com/settings/pkg",
+        embeds = [],
+        fallback_importpath = "example.com/settings/pkg",
+        full_files = ":full_payload",
+        module_groups = [":module_example_com_settings_pkg"],
+        include_per_module = True,
+        tags = tags,
+    )
+
 def _has_fragment(items, fragment):
     """Implement has fragment behavior."""
     for item in items:
@@ -537,6 +570,26 @@ selector_exact_catalog_miss_failure_test = analysistest.make(
 selector_override_miss_failure_test = analysistest.make(
     _selector_override_miss_failure_test_impl,
     expect_failure = True,
+)
+
+def _selector_module_settings_test_impl(ctx):
+    """Mini reads the selected package's settings at the manifest's cache/http path."""
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+    links = {s.path: s.target_file.short_path for s in target[DefaultInfo].default_runfiles.symlinks.to_list()}
+    settings = [path for path in links if path.endswith("/.testoptimization/cache/http/settings.json")]
+    asserts.equals(env, 1, len(settings), "canonical settings symlinks: %s" % links)
+    if settings:
+        asserts.true(
+            env,
+            links[settings[0]].endswith("/.testoptimization/module_selected/settings.json"),
+            "canonical settings point to %s" % links[settings[0]],
+        )
+    _assert_core_cache_symlinks(env, links.keys())
+    return analysistest.end(env)
+
+selector_module_settings_test = analysistest.make(
+    _selector_module_settings_test_impl,
 )
 selector_omits_flaky_tests_test = analysistest.make(
     _selector_omits_flaky_tests_test_impl,

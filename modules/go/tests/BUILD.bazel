@@ -126,6 +126,8 @@ load(
     "selector_inferred_embed_uses_fallback_test",
     "selector_legacy_runtime_fallback_target",
     "selector_legacy_runtime_fallback_test",
+    "selector_module_settings_target",
+    "selector_module_settings_test",
     "selector_no_match_fallback_target",
     "selector_no_match_fallback_test",
     "selector_omits_flaky_tests_target",
@@ -278,6 +280,16 @@ go_stub_includes_manifest_in_files_test(
 )
 
 selector_payload_fixture_targets()
+
+selector_module_settings_target(
+    name = "selector_module_settings_target",
+    tags = ["manual"],
+)
+
+selector_module_settings_test(
+    name = "selector_module_settings_test",
+    target_under_test = ":selector_module_settings_target",
+)
 
 selector_omits_flaky_tests_target(
     name = "selector_omits_flaky_tests_target",
@@ -980,6 +992,7 @@ test_suite(
         ":selector_include_disabled_test",
         ":selector_inferred_embed_uses_fallback_test",
         ":selector_legacy_runtime_fallback_test",
+        ":selector_module_settings_test",
         ":selector_no_match_fallback_test",
         ":selector_omits_flaky_tests_test",
         ":selector_override_miss_failure_test",
