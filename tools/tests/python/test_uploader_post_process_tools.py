@@ -44,6 +44,8 @@ _PAYLOAD = {
 }
 
 _PREFIX = "[dd-test-optimization-doctor] "
+# Both doctors print the output directory with the native separator.
+_EMPTY_OUTPUT = os.path.join("ROOT", "bazel-testlogs", "pkg", "empty", "test.outputs")
 
 
 def _ddtest() -> Path:
@@ -180,7 +182,7 @@ class PostProcessDoctorTests(unittest.TestCase):
         for post_process, (rc, _summary, diagnostics, report) in runs.items():
             with self.subTest(post_process=post_process):
                 self.assertEqual(0, rc, diagnostics)
-                self.assertIn(_PREFIX + "warning: missing test payloads under ROOT/bazel-testlogs/pkg/empty/test.outputs; "
+                self.assertIn(_PREFIX + "warning: missing test payloads under " + _EMPTY_OUTPUT + "; "
                               "its test process wrote no Test Optimization results", diagnostics)
                 self.assertEqual(("ok", 0), (report["doctor"]["status"], report["doctor"]["exit_code"]))
         self.assertEqual(self.doctor_lines(runs[True][2]), self.doctor_lines(runs[False][2]))
@@ -190,7 +192,7 @@ class PostProcessDoctorTests(unittest.TestCase):
         for post_process, (rc, _summary, diagnostics, _report) in runs.items():
             with self.subTest(post_process=post_process):
                 self.assertEqual(1, rc, diagnostics)
-                self.assertIn(_PREFIX + "missing JSON payloads under ROOT/bazel-testlogs/pkg/empty/test.outputs", diagnostics)
+                self.assertIn(_PREFIX + "missing JSON payloads under " + _EMPTY_OUTPUT, diagnostics)
         self.assertEqual(self.doctor_lines(runs[True][2]), self.doctor_lines(runs[False][2]))
 
     def test_the_doctor_report_accounts_for_expected_targets_and_the_bep(self) -> None:
