@@ -306,9 +306,6 @@ def dd_topt_go_test(
         topt_service = None,
         # Auto-select per-module known_tests/test_management group based on Go package import path
         module_label_override = None,
-        # Optional: the import path of the package under test, for tests that
-        # embed no library and so get rules_go's label-derived import path.
-        package_importpath = None,
         # Optional: stage direct test sources in runtime runfiles so Mini can
         # open them for AST-derived metadata such as test.source.end.
         stage_sources = False,
@@ -322,6 +319,10 @@ def dd_topt_go_test(
         enable_test_binary_linker_optimization = True,
         nogo = True,
         restore_non_go_settings = False,
+        # Optional, last so existing positional arguments keep their binding:
+        # the import path of the package under test, for tests that
+        # embed no library and so get rules_go's label-derived import path.
+        package_importpath = None,
         **kwargs):
     """Define a Go test with Datadog Test Optimization support.
 
@@ -349,11 +350,6 @@ def dd_topt_go_test(
         If sanitization collisions exist, pass the deduped key (for example "go_service_2").
       module_label_override: Optional override for the sanitized module label suffix when the
         automatic detection doesn't match the expected module name.
-      package_importpath: Optional import path of the package under test. When
-        the test sets neither `importpath` nor `embed`, rules_go names its
-        packages after the hidden raw go_test label; this path selects the
-        module's payloads instead, and Mini reports that label-derived module
-        under it, as dd-trace-go would for the package.
       stage_sources: Optional boolean that stages direct `srcs` and `embedsrcs`
         into runtime runfiles so Mini can open source files for
         AST-derived metadata. When enabled, the macro defaults `rundir` to `.`
@@ -375,6 +371,11 @@ def dd_topt_go_test(
         consumer-patched rules_go that restores sdk_name and bootstrap_nogo
         from original_sdk_name and original_bootstrap_nogo on non-Go edges.
         Upstream rules_go 0.59.0-0.65.0 does not implement that contract.
+      package_importpath: Optional import path of the package under test. When
+        the test sets neither `importpath` nor `embed`, rules_go names its
+        packages after the hidden raw go_test label; this path selects the
+        module's payloads instead, and Mini reports that label-derived module
+        under it, as dd-trace-go would for the package.
       **kwargs: Forwarded to underlying go_test (e.g., srcs, deps, data, tags, ...).
         The raw test also gets Mini's `testopt` library and the registration
         file of its package.

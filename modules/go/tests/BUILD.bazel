@@ -57,6 +57,8 @@ load(
     "go_macro_select_inputs_wiring_test",
     "go_macro_single_service_target",
     "go_macro_single_service_wiring_test",
+    "go_macro_stage_sources_positional_target",
+    "go_macro_stage_sources_positional_wiring_test",
     "go_macro_stage_sources_rundir_target",
     "go_macro_stage_sources_rundir_wiring_test",
     "go_macro_stage_sources_select_target",
@@ -591,6 +593,16 @@ go_macro_stage_sources_target(
 go_macro_stage_sources_wiring_test(
     name = "go_macro_stage_sources_wiring_test",
     target_under_test = ":go_macro_stage_sources_target__raw_go_test",
+)
+
+go_macro_stage_sources_positional_target(
+    name = "go_macro_stage_sources_positional_target",
+    tags = ["manual"],
+)
+
+go_macro_stage_sources_positional_wiring_test(
+    name = "go_macro_stage_sources_positional_wiring_test",
+    target_under_test = ":go_macro_stage_sources_positional_target__raw_go_test",
 )
 
 go_macro_stage_sources_rundir_target(

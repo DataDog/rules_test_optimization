@@ -571,6 +571,19 @@ def go_macro_stage_sources_target(name, tags = None):
         tags = tags,
     )
 
+def go_macro_stage_sources_positional_target(name, tags = None):
+    """Target under test for the macro's original positional parameters."""
+    dd_topt_go_test(
+        name,
+        _single_service_topt_data(),
+        _go_test_capture_rule,
+        None,
+        None,
+        True,
+        srcs = [":test_selection_utils.bzl"],
+        tags = tags,
+    )
+
 def go_macro_stage_sources_rundir_target(name, tags = None):
     """Target under test for source staging with an explicit custom rundir."""
     dd_topt_go_test(
@@ -948,6 +961,15 @@ def _go_macro_stage_sources_wiring_test_impl(ctx):
     asserts.equals(env, ".", captured.rundir)
     return analysistest.end(env)
 
+def _go_macro_stage_sources_positional_wiring_test_impl(ctx):
+    """Assert the sixth positional argument still binds to stage_sources."""
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+    captured = target[ToptGoMacroCaptureInfo]
+    asserts.true(env, _has_label_suffix(captured.data_labels, ":test_selection_utils.bzl"))
+    asserts.equals(env, ".", captured.rundir)
+    return analysistest.end(env)
+
 def _go_macro_stage_sources_rundir_wiring_test_impl(ctx):
     """Assert explicit rundir still wins when source staging is enabled."""
     env = analysistest.begin(ctx)
@@ -1291,6 +1313,9 @@ go_macro_ci_visibility_opt_out_wiring_test = analysistest.make(
 )
 go_macro_stage_sources_wiring_test = analysistest.make(
     _go_macro_stage_sources_wiring_test_impl,
+)
+go_macro_stage_sources_positional_wiring_test = analysistest.make(
+    _go_macro_stage_sources_positional_wiring_test_impl,
 )
 go_macro_stage_sources_rundir_wiring_test = analysistest.make(
     _go_macro_stage_sources_rundir_wiring_test_impl,
