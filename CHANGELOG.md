@@ -15,8 +15,22 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `dd_topt_go_test` accepts `package_importpath`, the import path of the
+  package under test for a test that sets neither `importpath` nor `embed`. It
+  selects that package's payloads, and the macro sets
+  `DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS` so that Mini reports the test's
+  label-derived packages under it.
+
 ### Changed
 
+- Pins ddtest `pre-release-9e37179`, whose Mini leaves room before Bazel's
+  deadline for EFD retries, sends span events without test hierarchy IDs,
+  gives suites and modules a `test.status`, names Bazel sessions after their
+  target and shard, reports a label-derived test package under
+  `DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS`, and warns, as the doctor now does,
+  on an output without test payloads (DataDog/ddtest#390, DataDog/ddtest#406).
 - Go module groups get their own `settings.json`. It leaves out `di_enabled`
   and turns off test skipping and impacted tests, which Mini ignores or
   disables in Bazel, and keeps the attempt-to-fix retry count only for a
@@ -24,6 +38,10 @@ versioning.
   module's tests do not read no longer invalidates their Bazel cache. The
   selector exposes the group's settings at the canonical
   `cache/http/settings.json` path, which it now derives from the manifest.
+- The doctor warns, instead of failing, on a selected output without test
+  payloads, which a test process that died or ran no test leaves: `missing
+  test payloads under <output>; its test process wrote no Test Optimization
+  results`. It still fails when no selected output has any JSON payload.
 
 ### Fixed
 
@@ -31,6 +49,10 @@ versioning.
   target as well as the hidden one. Since Bazel 9 the test action runs in the
   `test` exec group, which ignores `exec_compatible_with`, so the `.topt`
   target lost the caller's execution constraints.
+- The Go companion escapes a label-derived import path as Go does, every byte
+  that is a control character, a space, non-ASCII, `%` or `"`, so a test whose
+  target name has such a character selects its module's payloads and gets its
+  `DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS`.
 
 ### Changed
 

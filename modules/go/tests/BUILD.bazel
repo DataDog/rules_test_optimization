@@ -46,6 +46,10 @@ load(
     "go_macro_internal_helper_tags_loading_tests",
     "go_macro_multi_service_target",
     "go_macro_multi_service_wiring_test",
+    "go_macro_package_importpath_alias_test",
+    "go_macro_package_importpath_metadata_test",
+    "go_macro_package_importpath_target",
+    "go_macro_package_importpath_with_embed_test",
     "go_macro_public_wrapper_test",
     "go_macro_rundir_mismatch_target",
     "go_macro_rundir_mismatch_wiring_test",
@@ -53,6 +57,8 @@ load(
     "go_macro_select_inputs_wiring_test",
     "go_macro_single_service_target",
     "go_macro_single_service_wiring_test",
+    "go_macro_stage_sources_positional_target",
+    "go_macro_stage_sources_positional_wiring_test",
     "go_macro_stage_sources_rundir_target",
     "go_macro_stage_sources_rundir_wiring_test",
     "go_macro_stage_sources_select_target",
@@ -589,6 +595,16 @@ go_macro_stage_sources_wiring_test(
     target_under_test = ":go_macro_stage_sources_target__raw_go_test",
 )
 
+go_macro_stage_sources_positional_target(
+    name = "go_macro_stage_sources_positional_target",
+    tags = ["manual"],
+)
+
+go_macro_stage_sources_positional_wiring_test(
+    name = "go_macro_stage_sources_positional_wiring_test",
+    target_under_test = ":go_macro_stage_sources_positional_target__raw_go_test",
+)
+
 go_macro_stage_sources_rundir_target(
     name = "go_macro_stage_sources_rundir_target",
     tags = ["manual"],
@@ -792,6 +808,32 @@ go_macro_static_module_payloads_test(
     target_under_test = ":go_macro_static_module_target_topt_payloads",
 )
 
+go_macro_package_importpath_target(
+    name = "go_macro_package_importpath_target",
+    tags = ["manual"],
+)
+
+go_macro_package_importpath_target(
+    name = "go_macro_package_importpath_with_embed_target",
+    embed = [":explicit_embed_library"],
+    tags = ["manual"],
+)
+
+go_macro_package_importpath_metadata_test(
+    name = "go_macro_package_importpath_metadata_test",
+    target_under_test = ":go_macro_package_importpath_target_topt_bazel_metadata",
+)
+
+go_macro_package_importpath_alias_test(
+    name = "go_macro_package_importpath_alias_test",
+    target_under_test = ":go_macro_package_importpath_target__raw_go_test",
+)
+
+go_macro_package_importpath_with_embed_test(
+    name = "go_macro_package_importpath_with_embed_test",
+    target_under_test = ":go_macro_package_importpath_with_embed_target__raw_go_test",
+)
+
 go_macro_static_catalog_no_match_target(
     name = "go_macro_static_catalog_no_match_target",
     tags = ["manual"],
@@ -940,6 +982,9 @@ test_suite(
         ":go_macro_instrumentation_metadata_test",
         ":go_macro_internal_helper_tags_tests",
         ":go_macro_multi_service_wiring_test",
+        ":go_macro_package_importpath_alias_test",
+        ":go_macro_package_importpath_metadata_test",
+        ":go_macro_package_importpath_with_embed_test",
         ":go_macro_public_wrapper_test",
         ":go_macro_rundir_mismatch_wiring_test",
         ":go_macro_select_inputs_wiring_test",

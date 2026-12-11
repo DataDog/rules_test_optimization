@@ -2067,6 +2067,12 @@ The generated Bazel label is an implementation detail: the selector does not
 try to reverse a sanitized label or guess which collision suffix belongs to an
 import path.
 
+A test that sets neither `importpath` nor `embed` gets an import path that
+rules_go derives from its hidden label, which no catalog knows. Set
+`package_importpath` to the import path of the package under test instead: the
+macro selects that package's payloads, and Mini reports the test's packages under
+it.
+
 When automatic per-module selection is close but not exact (for example, custom
 import path layouts), use `module_label_override` to pin the expected sanitized
 module suffix:

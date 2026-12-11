@@ -2631,6 +2631,8 @@ def _validate_outputs(
     payload_count = 0
     metadata_count = 0
     selection_summary: dict[str, int] = {}
+    # A test process that dies or never runs a test writes no payloads; that is the test's outcome.
+    missing_test_payloads: list[Path] = []
     for output_dir in output_dirs:
         has_test_events = False
         has_empty_session = False
@@ -2648,8 +2650,8 @@ def _validate_outputs(
                 f"{formatted}. Tests must write JSON payloads to TEST_UNDECLARED_OUTPUTS_DIR; "
                 "check that Go tests are built by the ddtest instrument SDK."
             )
-        if require_json_payloads and not payloads:
-            _fail(f"missing JSON payloads under {output_dir}")
+        if require_json_payloads and not any(output_dir / "payloads" / "tests" in path.parents for path in payloads):
+            missing_test_payloads.append(output_dir)
         for payload in payloads:
             test_events, empty_session = _payload_test_facts(payload)
             if output_dir / "payloads" / "tests" in payload.parents:
@@ -2694,7 +2696,11 @@ def _validate_outputs(
             test_result_outputs[_resolved(output_dir)] = output_label
 
     if require_json_payloads and payload_count == 0:
+        if missing_test_payloads:
+            _fail(f"missing JSON payloads under {missing_test_payloads[0]}")
         _fail("no JSON payload files were found under selected test.outputs directories")
+    for output_dir in missing_test_payloads:
+        _warn(f"missing test payloads under {output_dir}; its test process wrote no Test Optimization results")
     if require_bazel_metadata and metadata_count == 0:
         _fail("no bazel_target_metadata.json files were found under selected test.outputs directories")
     return selection_summary
