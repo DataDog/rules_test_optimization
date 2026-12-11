@@ -127,6 +127,18 @@ def _go_runtime_module_identifiers_test(ctx):
         ["example.com/pkg", "example.com/pkg_test"],
         go_runtime_module_identifiers_for_tests("example.com/pkg"),
     )
+
+    # Bazel accepts non-ASCII target names; Go escapes each UTF-8 byte.
+    asserts.equals(
+        env,
+        ["pkg/%c3%a9__raw_go_test", "pkg/%c3%a9__raw_go_test_test"],
+        go_runtime_module_identifiers_for_tests("pkg/é__raw_go_test"),
+    )
+    asserts.equals(
+        env,
+        ["a.b/%25%22c%2ed", "a.b/%25%22c%2ed_test"],
+        go_runtime_module_identifiers_for_tests("a.b/%\"c.d"),
+    )
     return unittest.end(env)
 
 def _normalize_user_data_handles_none_test(ctx):
