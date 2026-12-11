@@ -49,6 +49,10 @@ versioning.
   target as well as the hidden one. Since Bazel 9 the test action runs in the
   `test` exec group, which ignores `exec_compatible_with`, so the `.topt`
   target lost the caller's execution constraints.
+- The Go companion escapes a label-derived import path as Go does, every byte
+  that is a control character, a space, non-ASCII, `%` or `"`, so a test whose
+  target name has such a character selects its module's payloads and gets its
+  `DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS`.
 
 ### Changed
 
