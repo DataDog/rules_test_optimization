@@ -291,22 +291,28 @@ def _topt_test_wrapper_impl(ctx):
         providers.append(dep_run_environment)
     return providers
 
+# Public so that a companion can define a wrapper rule that also forwards its
+# runtime's providers, which this runtime-neutral rule cannot load.
+topt_test_wrapper_impl = _topt_test_wrapper_impl
+
+TOPT_TEST_WRAPPER_ATTRS = {
+    "actual": attr.label(
+        mandatory = True,
+        executable = True,
+        cfg = "target",
+        doc = "The hidden raw test target executed by the public wrapper.",
+    ),
+    "metadata": attr.label(
+        mandatory = True,
+        allow_single_file = True,
+        doc = "The Bazel metadata sidecar copied into test.outputs before execution.",
+    ),
+    "_windows_constraint": attr.label(default = "@platforms//os:windows"),
+}
+
 topt_test_wrapper_test = rule(
     implementation = _topt_test_wrapper_impl,
-    attrs = {
-        "actual": attr.label(
-            mandatory = True,
-            executable = True,
-            cfg = "target",
-            doc = "The hidden raw test target executed by the public wrapper.",
-        ),
-        "metadata": attr.label(
-            mandatory = True,
-            allow_single_file = True,
-            doc = "The Bazel metadata sidecar copied into test.outputs before execution.",
-        ),
-        "_windows_constraint": attr.label(default = "@platforms//os:windows"),
-    },
+    attrs = TOPT_TEST_WRAPPER_ATTRS,
     test = True,
 )
 

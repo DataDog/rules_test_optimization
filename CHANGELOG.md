@@ -27,6 +27,10 @@ versioning.
 
 ### Fixed
 
+- `dd_topt_java_test` forwards a `JavaInfo` from its public target, so another
+  test can depend on it, as on a `java_test`. The core exports the wrapper's
+  implementation and attributes for companions that forward their runtime's
+  providers.
 - The language macros forward `exec_group_compatible_with` to the public test
   target as well as the hidden one. Since Bazel 9 the test action runs in the
   `test` exec group, which ignores `exec_compatible_with`, so the `.topt`

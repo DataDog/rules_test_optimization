@@ -21,3 +21,18 @@ dd_topt_java_test(
     topt_data = topt_data,
     deps = [":hello_lib"],
 )
+
+# A test can depend on another test, e.g., to share its helpers. As with
+# `java_test`, that brings only the test's own classes, not its deps.
+dd_topt_java_test(
+    name = "hello_dependent_test",
+    srcs = ["com/example/topt/HelloDependentTest.java"],
+    agent_jar = "@dd_java_agent//file",
+    stage_sources = True,
+    test_class = "com.example.topt.HelloDependentTest",
+    topt_data = topt_data,
+    deps = [
+        ":hello_lib",
+        ":hello_test",
+    ],
+)
