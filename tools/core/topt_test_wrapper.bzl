@@ -285,13 +285,30 @@ def _topt_test_wrapper_impl(ctx):
     # A test that depends on another test also inherits that test's payload root symlinks, which
     # Bazel would keep over the test's own as they come later. Drop them.
     payload_runfiles = ctx.runfiles().merge_all([p[DefaultInfo].default_runfiles for p in ctx.attr.payloads])
-    payload_paths = {e.path: True for e in payload_runfiles.root_symlinks.to_list()}
-    if payload_paths:
+    own_payloads = {e.path: e.target_file for e in payload_runfiles.root_symlinks.to_list()}
+    inherited_root_symlinks = dep_runfiles.root_symlinks.to_list() if own_payloads else []
+    if [e for e in inherited_root_symlinks if e.path in own_payloads and e.target_file != own_payloads[e.path]]:
+        # ctx.runfiles() cannot set empty_filenames (e.g., a Python helper's generated
+        # __init__.py files), so point them at one empty file.
+        empty_symlinks = {}
+        empty_root_symlinks = {}
+        empty_filenames = dep_runfiles.empty_filenames.to_list()
+        if empty_filenames:
+            empty = ctx.actions.declare_file(ctx.label.name + "__empty_file")
+            ctx.actions.write(empty, "")
+            for path in empty_filenames:
+                if path.startswith("../"):
+                    empty_root_symlinks[path[3:]] = empty
+                else:
+                    empty_symlinks[path] = empty
         dep_runfiles = ctx.runfiles(
             transitive_files = dep_runfiles.files,
             symlinks = dep_runfiles.symlinks,
-            root_symlinks = depset([e for e in dep_runfiles.root_symlinks.to_list() if e.path not in payload_paths]),
-        ).merge(payload_runfiles)
+            root_symlinks = depset([e for e in inherited_root_symlinks if e.path not in own_payloads]),
+        ).merge_all([
+            ctx.runfiles(symlinks = empty_symlinks, root_symlinks = empty_root_symlinks),
+            payload_runfiles,
+        ])
 
     providers = [DefaultInfo(
         files = depset([out] + actual_files),
