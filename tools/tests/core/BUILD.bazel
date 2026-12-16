@@ -251,6 +251,8 @@ load(
 load(
     "//tools/tests/core:test_topt_test_wrapper_utils.bzl",
     "windows_wrapper_uses_runfiles_resolution_test",
+    "wrapper_keeps_own_payloads_targets",
+    "wrapper_keeps_own_payloads_test",
 )
 load(
     "//tools/tests/core:test_uploader_utils.bzl",
@@ -1875,6 +1877,13 @@ windows_wrapper_uses_runfiles_resolution_test(
     timeout = "short",
 )
 
+wrapper_keeps_own_payloads_targets()
+
+wrapper_keeps_own_payloads_test(
+    name = "wrapper_keeps_own_payloads_test",
+    target_under_test = ":wrapper_keeps_own_payloads_target",
+)
+
 # Core-only suite. Language suites now live in companion modules, for example:
 # `@datadog-rules-test-optimization-go//tests:tests`.
 test_suite(
@@ -2060,5 +2069,6 @@ test_suite(
         ":validate_service_name_too_long_failure_test",
         ":validate_service_name_whitespace_failure_test",
         ":windows_wrapper_uses_runfiles_resolution_test",
+        ":wrapper_keeps_own_payloads_test",
     ],
 )

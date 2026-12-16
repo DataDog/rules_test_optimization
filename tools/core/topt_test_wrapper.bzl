@@ -282,6 +282,17 @@ def _topt_test_wrapper_impl(ctx):
         is_executable = True,
     )
 
+    # A test that depends on another test also inherits that test's payload root symlinks, which
+    # Bazel would keep over the test's own as they come later. Drop them.
+    payload_runfiles = ctx.runfiles().merge_all([p[DefaultInfo].default_runfiles for p in ctx.attr.payloads])
+    payload_paths = {e.path: True for e in payload_runfiles.root_symlinks.to_list()}
+    if payload_paths:
+        dep_runfiles = ctx.runfiles(
+            transitive_files = dep_runfiles.files,
+            symlinks = dep_runfiles.symlinks,
+            root_symlinks = depset([e for e in dep_runfiles.root_symlinks.to_list() if e.path not in payload_paths]),
+        ).merge(payload_runfiles)
+
     providers = [DefaultInfo(
         files = depset([out] + actual_files),
         runfiles = dep_runfiles.merge(wrapper_runfiles),
@@ -304,6 +315,9 @@ topt_test_wrapper_test = rule(
             mandatory = True,
             allow_single_file = True,
             doc = "The Bazel metadata sidecar copied into test.outputs before execution.",
+        ),
+        "payloads": attr.label_list(
+            doc = "The test's Test Optimization payload selectors, whose root symlinks replace those of the tests it depends on.",
         ),
         "_windows_constraint": attr.label(default = "@platforms//os:windows"),
     },
