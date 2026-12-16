@@ -30,11 +30,36 @@ load(
 )
 load(
     "@datadog-rules-test-optimization//tools/core:topt_test_wrapper.bzl",
+    "TOPT_TEST_WRAPPER_ATTRS",
     "topt_bazel_metadata",
-    "topt_test_wrapper",
+    "topt_test_wrapper_impl",
 )
 load("@rules_java//java:defs.bzl", _default_java_test = "java_test")
+load("@rules_java//java/common:java_common.bzl", "java_common")
+load("@rules_java//java/common:java_info.bzl", "JavaInfo")
 load("//:topt_java_infer.bzl", "topt_java_payloads_selector")
+
+def _topt_java_test_wrapper_impl(ctx):
+    providers = topt_test_wrapper_impl(ctx)
+
+    # Keep the public label usable wherever the raw test was, e.g., in another
+    # test's `deps` or a `java_binary`'s `runtime_deps`. Java rules compile
+    # against a test in `deps` through the jars of its DefaultInfo, which they
+    # only look at for `java_test` and `java_binary` targets: forward a JavaInfo
+    # for those jars, with the test's own for its runtime classpath.
+    actual = ctx.attr.actual
+    if JavaInfo in actual:
+        jars = [f for f in actual[DefaultInfo].files.to_list() if f.extension == "jar"]
+        providers.append(java_common.merge(
+            [JavaInfo(output_jar = jar, compile_jar = jar) for jar in jars] + [actual[JavaInfo]],
+        ))
+    return providers
+
+_topt_java_test_wrapper_test = rule(
+    implementation = _topt_java_test_wrapper_impl,
+    attrs = TOPT_TEST_WRAPPER_ATTRS,
+    test = True,
+)
 
 _service_mapping_entries = service_mapping_entries
 _normalize_user_data = normalize_user_data
@@ -264,7 +289,7 @@ def dd_topt_java_test(
         **kwargs
     )
 
-    topt_test_wrapper(
+    _topt_java_test_wrapper_test(
         name = name,
         actual = ":" + raw_name,
         metadata = ":" + metadata_name,
