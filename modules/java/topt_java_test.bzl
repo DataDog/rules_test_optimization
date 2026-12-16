@@ -268,5 +268,6 @@ def dd_topt_java_test(
         name = name,
         actual = ":" + raw_name,
         metadata = ":" + metadata_name,
+        payloads = [":" + selector_name],
         **wrapper_kwargs
     )

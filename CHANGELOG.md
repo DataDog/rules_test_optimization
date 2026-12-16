@@ -27,6 +27,10 @@ versioning.
 
 ### Fixed
 
+- A `dd_topt_java_test` that depends on another test uses its own payloads.
+  The test wrapper takes the test's payload selectors and drops the payload
+  root symlinks inherited from the tests it depends on, which Bazel otherwise
+  kept over the test's own.
 - The language macros forward `exec_group_compatible_with` to the public test
   target as well as the hidden one. Since Bazel 9 the test action runs in the
   `test` exec group, which ignores `exec_compatible_with`, so the `.topt`
