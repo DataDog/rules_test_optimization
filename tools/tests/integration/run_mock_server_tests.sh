@@ -2999,6 +2999,25 @@ run_retry_sync_case \
   "retry-known-tests-service" \
   2
 
+# Scenario: known tests come in two pages, merged into one known_tests.json.
+run_retry_sync_case \
+  "ws_paginated_known_tests" \
+  "test_optimization_data_paginated_known_tests" \
+  "paginated-known-tests-service" \
+  "/api/v2/ci/libraries/tests" \
+  "service" \
+  "paginated-known-tests-service" \
+  2
+paginated_repo_dir="$(find "$OUT_BASE/external" -maxdepth 1 -name '*+test_optimization_data_paginated_known_tests' -print -quit)"
+if ! jq -e '.data.attributes.tests == {
+  "moduleA": {"suiteA": ["test1", "test2"]},
+  "moduleB": {"suiteB": ["test3"]}
+}' "$paginated_repo_dir/.testoptimization/cache/http/known_tests.json" >/dev/null; then
+  echo "error: paginated known tests were not merged"
+  cat "$paginated_repo_dir/.testoptimization/cache/http/known_tests.json" || true
+  exit 1
+fi
+
 run_retry_sync_case \
   "ws_retry_test_management" \
   "test_optimization_data_retry_test_management" \

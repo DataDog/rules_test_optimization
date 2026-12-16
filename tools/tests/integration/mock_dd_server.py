@@ -56,6 +56,7 @@ DELAY_SETTINGS_SERVICE = "delay-settings-service"
 RETRY_SETTINGS_SERVICE = "retry-settings-service"
 MALFORMED_KNOWN_TESTS_SERVICE = "malformed-known-tests-service"
 RETRY_KNOWN_TESTS_SERVICE = "retry-known-tests-service"
+PAGINATED_KNOWN_TESTS_SERVICE = "paginated-known-tests-service"
 MALFORMED_KNOWN_TESTS_BODY = b"NOT_JSON_KNOWN_TESTS_RESPONSE"
 MALFORMED_TEST_MANAGEMENT_COMMIT_MESSAGE = "malformed-test-management-commit-message"
 RETRY_TEST_MANAGEMENT_COMMIT_MESSAGE = "retry-test-management-commit-message"
@@ -65,6 +66,24 @@ FAIL_AGENTLESS_RESOURCE = "Manual.AlwaysFailAgentless"
 BAD_REQUEST_AGENTLESS_RESOURCE = "Manual.BadRequestAgentless"
 COVERAGE_RETRY_MARKER = "retry_once"
 COVERAGE_ALWAYS_FAIL_MARKER = "always_fail"
+
+
+def _paginated_known_tests_page(body):
+    """Return the known-tests page that the request's page_state asks for."""
+    attrs = json.loads(body.decode("utf-8"))["data"]["attributes"]
+    if (attrs.get("page_info") or {}).get("page_state") == "page-2":
+        tests = {"moduleA": {"suiteA": ["test2"]}, "moduleB": {"suiteB": ["test3"]}}
+        page_info = {"has_next": False}
+    else:
+        tests = {"moduleA": {"suiteA": ["test1"]}}
+        page_info = {"cursor": "page-2", "has_next": True}
+    return {
+        "data": {
+            "id": "1",
+            "type": "ci_app_libraries_tests",
+            "attributes": {"tests": tests, "page_info": page_info},
+        },
+    }
 
 
 class _ServerState:
@@ -720,6 +739,9 @@ class _Handler(BaseHTTPRequestHandler):
                 )
                 return
             service = self._extract_service(body)
+            if service == PAGINATED_KNOWN_TESTS_SERVICE:
+                self._send_json(200, _paginated_known_tests_page(body))
+                return
             try:
                 response = self.server.state.fixture_for_service("known_tests", service)
             except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
