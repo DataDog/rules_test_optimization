@@ -27,6 +27,10 @@ versioning.
 
 ### Fixed
 
+- The sync pages through the known-tests request, as dd-trace-go does, so a
+  large service no longer gets HTTP 413. It rejects a repeated cursor and more
+  than 1,000 pages, and writes the merged `known_tests.json` in the
+  unpaginated shape.
 - The language macros forward `exec_group_compatible_with` to the public test
   target as well as the hidden one. Since Bazel 9 the test action runs in the
   `test` exec group, which ignores `exec_compatible_with`, so the `.topt`

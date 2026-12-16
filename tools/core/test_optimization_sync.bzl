@@ -2561,6 +2561,9 @@ def _perform_dd_settings_request(ctx, api_key, env_data, settings_file, debug, h
         http_policy = http_policy,
     )
 
+# Bounds the known-tests page loop; Starlark has no while loop.
+_KNOWN_TESTS_MAX_PAGES = 1000
+
 def _perform_dd_known_tests_request(ctx, api_key, env_data, known_tests_file, debug, osinfo = None, http_policy = None, runtime = None, request_dir = ""):
     """Build and execute CI Visibility known-tests request."""
 
@@ -2583,38 +2586,71 @@ def _perform_dd_known_tests_request(ctx, api_key, env_data, known_tests_file, de
     configurations_json = _build_configurations_json(ctx, debug, osinfo = osinfo, runtime = runtime)
     configurations = json.decode(configurations_json)
 
-    # Build request payload using json.encode for proper escaping
-    payload = {
-        "data": {
-            "id": "1",
-            "type": "ci_app_libraries_tests_request",
-            "attributes": {
-                "service": service,
-                "env": environment,
-                "repository_url": repository_url,
-                "configurations": configurations,
-            },
-        },
-    }
-    body = json.encode(payload)
-
-    # Log the request body for debugging when enabled
-    log_debug(debug, "http", "KnownTests request body: %s" % body)
-
     headers = {
         "DD-API-KEY": api_key,
     }
 
-    return _http_post_json(
-        ctx,
-        url,
-        headers,
-        body,
-        _request_body_path(request_dir, "known_tests.request.json"),
-        known_tests_file,
-        debug,
-        http_policy = http_policy,
-    )
+    # Keep the unpaginated known_tests_file shape that the rest of the sync and Mini read.
+    tests = {}
+    envelope = None
+    sent_cursors = {"": True}
+    page_state = ""
+    result = {"http_status": "000", "duration_ms": 0, "response_bytes": 0}
+    for page in range(_KNOWN_TESTS_MAX_PAGES):
+        page_info = {"page_state": page_state} if page_state else {}
+        payload = {
+            "data": {
+                "id": "1",
+                "type": "ci_app_libraries_tests_request",
+                "attributes": {
+                    "service": service,
+                    "env": environment,
+                    "repository_url": repository_url,
+                    "configurations": configurations,
+                    "page_info": page_info,
+                },
+            },
+        }
+        body = json.encode(payload)
+        log_debug(debug, "http", "KnownTests request body (page %d): %s" % (page + 1, body))
+        page_file = "%s.page%d" % (known_tests_file, page + 1)
+        page_result = _http_post_json(
+            ctx,
+            url,
+            headers,
+            body,
+            _request_body_path(request_dir, "known_tests.request.json"),
+            page_file,
+            debug,
+            http_policy = http_policy,
+        )
+        result = {
+            "http_status": page_result.get("http_status", "000"),
+            "duration_ms": result["duration_ms"] + page_result.get("duration_ms", 0),
+            "response_bytes": result["response_bytes"] + page_result.get("response_bytes", 0),
+        }
+        data = _decode_json_object_or_fail(ctx.read(ctx.path(page_file)), page_file).get("data") or {}
+        ctx.delete(page_file)
+        if envelope == None:
+            envelope = {key: value for key, value in data.items() if key != "attributes"}
+        attributes = data.get("attributes") or {}
+        for module, suites in (attributes.get("tests") or {}).items():
+            merged = tests.setdefault(module, {})
+            for suite, names in (suites or {}).items():
+                merged[suite] = merged.get(suite, []) + list(names or [])
+        info = attributes.get("page_info") or {}
+        if not info.get("has_next"):
+            ctx.file(known_tests_file, json.encode({"data": envelope | {"attributes": {"tests": tests}}}) + "\n")
+            return result
+
+        # A next page needs a cursor not sent yet; an earlier one would loop.
+        cursor = info.get("cursor") or ""
+        if cursor in sent_cursors:
+            fail_with_prefix("test_optimization_sync", "known tests response: a next page without a new cursor (page %d)" % (page + 1))
+        sent_cursors[cursor] = True
+        page_state = cursor
+    fail_with_prefix("test_optimization_sync", "known tests response: more than %d pages" % _KNOWN_TESTS_MAX_PAGES)
+    return result
 
 def _perform_dd_test_management_tests_request(ctx, api_key, env_data, test_management_file, debug, http_policy = None, request_dir = ""):
     """Build and execute CI Visibility test-management request."""
