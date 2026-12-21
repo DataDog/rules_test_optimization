@@ -610,6 +610,9 @@ def _local_testlogs_root(outputs: list[Any]) -> Path | None:
         if not isinstance(uri, str) or not uri.lower().startswith("file://"):
             continue
         path = _strip_file_uri(uri).replace("\\", "/")
+        # file:///C:/... names C:/... on Windows, as _local_artifact_path_from_reference reads it.
+        if re.match(r"^/[A-Za-z]:/", path):
+            path = path[1:]
         if "/testlogs/" in path:
             return Path(path.rsplit("/testlogs/", 1)[0] + "/testlogs")
     return None

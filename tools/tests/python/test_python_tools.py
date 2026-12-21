@@ -6193,6 +6193,7 @@ Path(out).mkdir(parents=True)
                 '{"id": {"testResult": {"label": "//pkg:cached", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "cachedLocally": true, "testActionOutput": [{"name": "test.outputs", "uri": "file:///out/bazel-out/k8-fastbuild/testlogs/pkg/cached/test.outputs"}], "executionInfo": {"strategy": "remote"}}}',
                 '{"id": {"testResult": {"label": "//pkg:remote_cache", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "testActionOutput": [{"name": "test.outputs", "uri": "file:///out/bazel-out/k8-fastbuild/testlogs/pkg/remote_cache/test.outputs"}], "executionInfo": {"strategy": "remote", "cachedRemotely": true}}}',
                 '{"id": {"testResult": {"label": "//pkg:bytestream", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "testActionOutput": [{"name": "test.outputs", "uri": "bytestream://remote/blobs/abc/1"}]}}',
+                '{"id": {"testResult": {"label": "//pkg:windows", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "cachedLocally": true, "testActionOutput": [{"name": "test.outputs", "uri": "file:///C:/out/bazel-out/x64_windows-fastbuild-ST-1a2b/testlogs/pkg/windows/test.outputs"}]}}',
             ]) + "\n", encoding="utf-8")
             # Snake case, and a retried test whose attempts each keep their strategy.
             second.write_text("\n".join([
@@ -6207,6 +6208,7 @@ Path(out).mkdir(parents=True)
             "//pkg:cached": Path("/out/bazel-out/k8-fastbuild/testlogs"),
             "//pkg:remote_cache": Path("/out/bazel-out/k8-fastbuild/testlogs"),
             "//pkg:sharded": Path("/out/bazel-out/k8-fastbuild/testlogs"),
+            "//pkg:windows": Path("C:/out/bazel-out/x64_windows-fastbuild-ST-1a2b/testlogs"),
         }, roots)
         # The key of an attempt's outputs is the freshness evaluation's.
         self.assertEqual({
