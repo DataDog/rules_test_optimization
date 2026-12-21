@@ -526,6 +526,103 @@ def _expected_target_root(testlogs_dir: Path, label: str) -> Path:
     return testlogs_dir.joinpath(*parts, target)
 
 
+def _bep_test_output_sources(bep_files: list[Path]) -> tuple[dict[str, Path], dict[str, str]]:
+    """Read where the BEP says each test ran and wrote its outputs.
+
+    The first map takes each test label to the testlogs directory of its local
+    outputs. bazel-testlogs covers only the top-level configuration: a test with
+    its own configuration, such as a Go test that sets race, gotags or pure,
+    writes under bazel-out/<configuration>-ST-<hash>/testlogs.
+
+    The second takes each test.outputs key of an attempt that ran, rather than
+    came from a cache, to the strategy Bazel ran it with, such as remote or
+    linux-sandbox. Each attempt of a retried test has its own outputs, so an
+    attempt that fell back from remote execution keeps its own strategy.
+
+    A file or line it cannot read adds nothing.
+    """
+    roots: dict[str, Path] = {}
+    strategies: dict[str, str] = {}
+    for bep_file in bep_files:
+        try:
+            handle = bep_file.open(encoding="utf-8-sig")
+        except OSError:
+            continue
+        with handle:
+            try:
+                for line in handle:
+                    if '"testResult"' in line or '"test_result"' in line:
+                        _read_test_output_sources(line, roots, strategies)
+            except (OSError, UnicodeDecodeError):
+                continue
+    return roots, strategies
+
+
+def _read_test_output_sources(line: str, roots: dict[str, Path], strategies: dict[str, str]) -> None:
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return
+    event_id = event.get("id") if isinstance(event, dict) else None
+    if not isinstance(event_id, dict):
+        return
+    result_id = _coalesced_field(event_id, "testResult", "test_result", None)
+    result = _coalesced_field(event, "testResult", "test_result", None)
+    if not isinstance(result_id, dict) or not isinstance(result, dict):
+        return
+    label = result_id.get("label")
+    outputs = _coalesced_field(result, "testActionOutput", "test_action_output", [])
+    if not isinstance(label, str) or not label:
+        return
+    if not isinstance(outputs, list):
+        outputs = []
+    if label not in roots:
+        root = _local_testlogs_root(outputs)
+        if root is not None:
+            roots[label] = root
+    info = _coalesced_field(result, "executionInfo", "execution_info", {})
+    strategy = _coalesced_field(info, "strategy", "strategy", "")
+    cached = (bool(_coalesced_field(result, "cachedLocally", "cached_locally", False))
+              or bool(_coalesced_field(info, "cachedRemotely", "cached_remotely", False)))
+    if cached or not isinstance(strategy, str) or not strategy:
+        return
+    for output in outputs:
+        for key in _bep_test_output_keys(output):
+            strategies[key] = strategy
+
+
+def _present_bep_testlogs_roots(bep_files: list[Path]) -> dict[str, Path]:
+    """The BEP testlogs root of each test whose root is a directory here.
+
+    A BEP written elsewhere, such as in another container, names roots that do
+    not exist on this machine; those tests are still found under bazel-testlogs.
+    """
+    if not bep_files:
+        return {}
+    roots, _strategies = _bep_test_output_sources(bep_files)
+    return {label: root for label, root in roots.items() if root.is_dir()}
+
+
+def _local_testlogs_root(outputs: list[Any]) -> Path | None:
+    """The testlogs directory of the first local file that a TestResult's outputs name."""
+    for output in outputs:
+        uri = output.get("uri", "") if isinstance(output, dict) else ""
+        if not isinstance(uri, str) or not uri.lower().startswith("file://"):
+            continue
+        path = _strip_file_uri(uri).replace("\\", "/")
+        if "/testlogs/" in path:
+            return Path(path.rsplit("/testlogs/", 1)[0] + "/testlogs")
+    return None
+
+
+def _bep_test_output_keys(output: Any) -> set[str]:
+    """The test.outputs keys a BEP testActionOutput entry refers to."""
+    name = output.get("name", "") if isinstance(output, dict) and isinstance(output.get("name"), str) else ""
+    candidates = _bep_canonical_output_key_candidates(output, _bep_file_reference_candidates(output))
+    keys = (_bep_test_output_key(candidate, artifact_name=name) for candidate in candidates)
+    return {key for key in keys if key.endswith("test.outputs")}
+
+
 def _resolve_configured_optional_runfile(
     config: dict[str, Any],
     config_path: Path,
@@ -718,15 +815,21 @@ def _expected_target_outputs(testlogs_dir: Path | None, label: str, *, allow_mis
 
 def _expected_targets_outputs(
     testlogs_dir: Path | None, labels: list[str], *, allow_missing: bool = False,
+    testlogs_dir_by_label: dict[str, Path] | None = None,
 ) -> list[tuple[str, list[Path]]]:
     """Each expected target's outputs, as _expected_target_outputs finds them.
 
     With ddtest, one discovery walks every target root in parallel; if it
     fails, the doctor warns and walks them itself.
     """
-    if testlogs_dir is None or _run_cache is None or _run_cache.inspector is None:
-        return [(label, _expected_target_outputs(testlogs_dir, label, allow_missing=allow_missing)) for label in labels]
-    roots = [_expected_target_root(testlogs_dir, label) for label in labels]
+    by_label = testlogs_dir_by_label or {}
+
+    def root_dir(label: str) -> Path | None:
+        return by_label.get(label, testlogs_dir)
+
+    if any(root_dir(label) is None for label in labels) or _run_cache is None or _run_cache.inspector is None:
+        return [(label, _expected_target_outputs(root_dir(label), label, allow_missing=allow_missing)) for label in labels]
+    roots = [_expected_target_root(root_dir(label), label) for label in labels]
     request = json.dumps({"schema_version": 1, "scan_roots": [], "max_depth": 0, "staged_output_keys": [],
                           "target_roots": [str(root) for root in roots]})
     try:
@@ -744,7 +847,7 @@ def _expected_targets_outputs(
         found = [(bool(target["exists"]), [Path(path) for path in target["outputs"]]) for target in targets]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         _warn(f"ddtest could not find the expected targets' outputs ({exc}); finding them without it")
-        return [(label, _expected_target_outputs(testlogs_dir, label, allow_missing=allow_missing)) for label in labels]
+        return [(label, _expected_target_outputs(root_dir(label), label, allow_missing=allow_missing)) for label in labels]
     results = []
     for label, root, (exists, outputs) in zip(labels, roots, found):
         if not exists or not outputs:
@@ -3629,6 +3732,7 @@ def _run_doctor(args: argparse.Namespace, report: dict[str, Any]) -> int:
                 testlogs_dir,
                 expected_targets,
                 allow_missing=staging_requested or bool(bep_files),
+                testlogs_dir_by_label=_present_bep_testlogs_roots(bep_files),
             ):
                 output_dirs.extend(target_output_dirs)
                 for output_dir in target_output_dirs:

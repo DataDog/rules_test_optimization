@@ -496,6 +496,36 @@ class DdtestInvocationTests(unittest.TestCase):
                 [source["path"] for source in sources],
             )
 
+    def test_a_strategy_travels_in_the_plan_with_its_sidecar(self) -> None:
+        # ddtest reads an output's sidecar itself, which lacks the strategy
+        # that BEP reported for the attempt, so the plan carries the metadata.
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            outputs = {name: root / "pkg" / name / "test.outputs" for name in ("remote", "local", "invalid", "plain")}
+            for output in outputs.values():
+                (output / "payloads" / "tests").mkdir(parents=True)
+            (outputs["remote"] / "bazel_target_metadata.json").write_text(
+                json.dumps({"bazel.target": "//pkg:remote", "bazel.test_optimization.repo_name": "repo"}))
+            (outputs["invalid"] / "bazel_target_metadata.json").write_text("[]")
+            strategies = {"remote": "remote", "local": "linux-sandbox", "invalid": "remote", "plain": None}
+            tasks = tuple(
+                FileTask(f"file-{name}", output / "payloads/tests/a.json", name, PayloadType.TEST, output,
+                         execution_strategy=strategies[name], real_paths=True)
+                for name, output in outputs.items())
+            context = ContextRecord.create("repo", _CONTEXT)
+            sources, contexts, _selection, _warnings = _plan_sources(tasks, ContextPlan(context, (context,)))
+            by_id = {source["id"]: source for source in sources}
+            self.assertEqual({"bazel.target": "//pkg:remote", "bazel.test_optimization.repo_name": "repo",
+                              "bazel.execution.strategy": "remote"}, by_id["file-remote"]["bazel_metadata"])
+            self.assertEqual({"bazel.execution.strategy": "linux-sandbox"}, by_id["file-local"]["bazel_metadata"])
+            for name in ("remote", "local"):
+                self.assertNotIn("output", by_id[f"file-{name}"])
+                self.assertEqual(_CONTEXT, contexts[by_id[f"file-{name}"]["context"]])
+            # ddtest reports an invalid sidecar's warning itself; without a strategy nothing changes.
+            for name in ("invalid", "plain"):
+                self.assertEqual(str(outputs[name]), by_id[f"file-{name}"]["output"])
+                self.assertNotIn("bazel_metadata", by_id[f"file-{name}"])
+
     def test_discovered_plan_paths_need_no_resolution(self) -> None:
         # Discovery resolves its roots and never enters links, so its tasks'
         # paths are already the real ones that ddtest needs.

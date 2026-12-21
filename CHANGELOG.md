@@ -27,6 +27,16 @@ versioning.
 
 ### Fixed
 
+- The doctor and the uploader find the outputs of a test with its own
+  configuration, such as a Go test that sets race, gotags or pure, under the
+  `bazel-out/<configuration>-ST-<hash>/testlogs` root that the BEP reports for
+  it. `bazel-testlogs` covers only the top-level configuration, so those
+  outputs were missed, or an earlier run's copy under `bazel-testlogs` was
+  uploaded instead. A root that does not exist on the machine is ignored.
+- Every uploaded test event carries `bazel.execution.strategy`, the strategy
+  that the BEP reports for the attempt that wrote it, such as `remote` or
+  `linux-sandbox`, so results can be split by where they ran. Each attempt of a
+  retried test keeps its own strategy; cached results have none.
 - The language macros forward `exec_group_compatible_with` to the public test
   target as well as the hidden one. Since Bazel 9 the test action runs in the
   `test` exec group, which ignores `exec_compatible_with`, so the `.topt`

@@ -6181,6 +6181,59 @@ Path(out).mkdir(parents=True)
         with self.assertRaises(SystemExit):
             self.mod._expected_target_root(Path("/tmp/bazel-testlogs"), "@repo//pkg:test")
 
+    def test_bep_test_output_sources_reads_roots_and_strategies(self) -> None:
+        """Each test's testlogs root, and the strategy of each attempt that ran."""
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "first.json", Path(tmp) / "second.json"
+            first.write_text("\n".join([
+                '{"id": {"started": {}}, "started": {"uuid": "u"}}',
+                '{"id": {"testResult": {"label": "//pkg:race", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "testActionOutput": [{"name": "test.log", "uri": "file:///out/bazel-out/k8-fastbuild-ST-1a2b/testlogs/pkg/race/test.log"}, {"name": "test.outputs", "uri": "file:///out/bazel-out/k8-fastbuild-ST-1a2b/testlogs/pkg/race/test.outputs"}], "executionInfo": {"strategy": "remote"}}}',
+                'not json "testResult"',
+                '{"id": "testResult", "testResult": {}}',
+                '{"id": {"testResult": {"label": "//pkg:cached", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "cachedLocally": true, "testActionOutput": [{"name": "test.outputs", "uri": "file:///out/bazel-out/k8-fastbuild/testlogs/pkg/cached/test.outputs"}], "executionInfo": {"strategy": "remote"}}}',
+                '{"id": {"testResult": {"label": "//pkg:remote_cache", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "testActionOutput": [{"name": "test.outputs", "uri": "file:///out/bazel-out/k8-fastbuild/testlogs/pkg/remote_cache/test.outputs"}], "executionInfo": {"strategy": "remote", "cachedRemotely": true}}}',
+                '{"id": {"testResult": {"label": "//pkg:bytestream", "run": 1, "shard": 1, "attempt": 1}}, "testResult": {"status": "PASSED", "testActionOutput": [{"name": "test.outputs", "uri": "bytestream://remote/blobs/abc/1"}]}}',
+            ]) + "\n", encoding="utf-8")
+            # Snake case, and a retried test whose attempts each keep their strategy.
+            second.write_text("\n".join([
+                '{"id": {"test_result": {"label": "//pkg:sharded", "run": 1, "shard": 2, "attempt": 1}}, "test_result": {"status": "FAILED", "test_action_output": [{"name": "test.outputs", "uri": "file:///out/bazel-out/k8-fastbuild/testlogs/pkg/sharded/shard_2_of_2/test_attempts/attempt_1.outputs"}], "execution_info": {"strategy": "remote"}}}',
+                '{"id": {"test_result": {"label": "//pkg:sharded", "run": 1, "shard": 2, "attempt": 2}}, "test_result": {"status": "PASSED", "test_action_output": [{"name": "test.outputs", "uri": "file:///out/bazel-out/k8-fastbuild/testlogs/pkg/sharded/shard_2_of_2/test.outputs"}], "execution_info": {"strategy": "linux-sandbox"}}}',
+            ]) + "\n", encoding="utf-8")
+
+            roots, strategies = self.mod._bep_test_output_sources([first, Path(tmp) / "missing.json", second])
+
+        self.assertEqual({
+            "//pkg:race": Path("/out/bazel-out/k8-fastbuild-ST-1a2b/testlogs"),
+            "//pkg:cached": Path("/out/bazel-out/k8-fastbuild/testlogs"),
+            "//pkg:remote_cache": Path("/out/bazel-out/k8-fastbuild/testlogs"),
+            "//pkg:sharded": Path("/out/bazel-out/k8-fastbuild/testlogs"),
+        }, roots)
+        # The key of an attempt's outputs is the freshness evaluation's.
+        self.assertEqual({
+            "pkg/race/test.outputs": "remote",
+            "pkg/sharded/shard_2_of_2/test_attempts/attempt_1.outputs/test.outputs": "remote",
+            "pkg/sharded/shard_2_of_2/test.outputs": "linux-sandbox",
+        }, strategies)
+
+    def test_expected_target_outputs_come_from_each_targets_bep_root(self) -> None:
+        """A test with its own configuration is found under its BEP root, not bazel-testlogs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            testlogs = Path(tmp) / "bazel-testlogs"
+            transitioned = Path(tmp) / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            plain = testlogs / "pkg" / "plain" / "test.outputs"
+            race = transitioned / "pkg" / "race" / "test.outputs"
+            for output in (plain, race):
+                output.mkdir(parents=True)
+
+            found = self.mod._expected_targets_outputs(
+                testlogs, ["//pkg:plain", "//pkg:race"], testlogs_dir_by_label={"//pkg:race": transitioned})
+            without_roots = self.mod._expected_targets_outputs(testlogs, ["//pkg:race"], allow_missing=True)
+            only_roots = self.mod._expected_targets_outputs(None, ["//pkg:race"], testlogs_dir_by_label={"//pkg:race": transitioned})
+
+        self.assertEqual([("//pkg:plain", [plain]), ("//pkg:race", [race])], found)
+        self.assertEqual([("//pkg:race", [])], without_roots)
+        self.assertEqual([("//pkg:race", [race])], only_roots)
+
     def test_expected_target_outputs_discovers_nested_runs(self) -> None:
         """Validate expected targets accept retry and shard output layouts."""
         with tempfile.TemporaryDirectory() as tmp:

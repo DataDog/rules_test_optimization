@@ -21,7 +21,7 @@ import logging
 from pathlib import Path
 import sys
 from types import ModuleType
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from topt_runtime.bep_execution import (BepTestExecution, exclusively_cached_labels, missing_test_shards,
     first_bep_completeness_error, resolve_freshness_policy, test_result_event_count, completed_empty_test_session)
@@ -96,6 +96,10 @@ class FreshnessPreparation:
     _staging_base_path: Path | None = None
     _owned_run_roots: tuple[Path, ...] = ()
     report_context: BepReportContext = BepReportContext()
+    # Output key -> the testlogs root BEP reported for its label.
+    output_roots: Mapping[str, Path] = field(default_factory=dict)
+    # Output key -> the strategy BEP reported for the attempt that wrote it.
+    execution_strategies: Mapping[str, str] = field(default_factory=dict)
 
     def cleanup(self) -> None:
         """Remove only per-invocation staging roots owned by the doctor."""
@@ -292,6 +296,20 @@ def prepare_freshness(
     scan_roots: list[ScanRoot] = []
     if local_testlogs_root is not None:
         scan_roots.append(ScanRoot(local_testlogs_root))
+    output_roots: dict[str, Path] = {}
+    execution_strategies: dict[str, str] = {}
+    if doctor_runtime is not None and bep_processing_required:
+        bep_roots, execution_strategies = doctor_runtime._bep_test_output_sources(list(bep_files))
+        # Tests with their own configuration write outside bazel-testlogs. A
+        # key is bound to its BEP root only when that root is present here.
+        roots_by_label = {label: path.resolve() for label, path in bep_roots.items()}
+        present = {root for root in set(roots_by_label.values()) if root.is_dir()}
+        output_roots = {key: roots_by_label[label] for label, key in plan.eligible_outputs
+                        if roots_by_label.get(label) in present}
+        local_root = local_testlogs_root.resolve() if local_testlogs_root is not None else None
+        for root in sorted(present):
+            if root != local_root:
+                scan_roots.append(ScanRoot(root))
     staged_root_paths = {Path(item.staging_root).resolve() for item in staged_artifacts}
     if staging_owner is not None:
         # Finalization must see incomplete owned roots even when preparation
@@ -333,6 +351,8 @@ def prepare_freshness(
         _staged_artifacts=staged_artifacts,
         _staging_base_path=staging_base_path,
         _owned_run_roots=tuple(staging_owner.run_roots) if staging_owner is not None else (),
+        output_roots=output_roots,
+        execution_strategies=execution_strategies,
     )
 
 

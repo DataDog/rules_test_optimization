@@ -28,7 +28,7 @@ from validate_payload_schema import validate_payload as validate_schema_payload
 from topt_runtime.bep_execution import test_result_event_count, completed_empty_test_session
 
 from .codeowners import CodeOwnersMatch, CodeOwnersMatcher
-from .discovery import read_bazel_metadata
+from .discovery import read_task_metadata
 from .endpoints import EndpointSet
 from .enrichment import (ContextSelection, ContextPlan, ReportingServiceError,
     enrich_test_payload, payload_repo_key, reporting_service)
@@ -1128,7 +1128,7 @@ def _compact_json_line(payload: Mapping[str, Any]) -> bytes:
 def _load_bazel_metadata(
     task: FileTask,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    return read_bazel_metadata(task.test_outputs_dir)
+    return read_task_metadata(task)
 
 
 def _read_json_object(

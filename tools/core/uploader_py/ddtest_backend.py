@@ -26,8 +26,9 @@ from pathlib import Path
 import subprocess
 from typing import Any, Iterable, Mapping, Sequence
 
+from .discovery import read_task_metadata
 from .endpoints import EndpointSet
-from .enrichment import ContextPlan
+from .enrichment import ContextPlan, payload_repo_key
 from .models import FileResult, FileStatus, FileTask, PayloadType, RequestOutcome
 
 PLAN_SCHEMA_VERSION = 1
@@ -201,7 +202,9 @@ def _plan_sources(
 
     A test source names its output directory, and ddtest reads its sidecar and
     selects its context as the Python enrichment does. A test source without
-    one has no sidecar, so its context is selected here.
+    one has no sidecar, and one with the strategy that BEP reported for its
+    attempt carries it in its metadata, so for both the plan sends the
+    metadata and selects the context here.
     """
     contexts = _ContextNames()
     selection: dict[str, Any] = {
@@ -219,10 +222,14 @@ def _plan_sources(
         path, output = _real_paths(task, real_outputs)
         source: dict[str, Any] = {"id": task.task_id, "path": str(path), "kind": task.payload_type.value}
         if task.payload_type is PayloadType.TEST:
-            if output is not None:
+            # ddtest reads an output's sidecar itself, so a strategy has to travel in the plan.
+            metadata = read_task_metadata(task)[0] if task.execution_strategy else None
+            if output is not None and metadata is None:
                 source["output"] = str(output)
             else:
-                chosen = context_plan.select(None)
+                if metadata is not None:
+                    source["bazel_metadata"] = metadata
+                chosen = context_plan.select(payload_repo_key(metadata))
                 if chosen.warning_code:
                     warnings[task.task_id] = (chosen.warning_code,)
                 if chosen.values is not None:

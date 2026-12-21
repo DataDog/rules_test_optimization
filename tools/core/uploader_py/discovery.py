@@ -11,13 +11,13 @@ Discovery happens before scheduling so workers never race filesystem traversal.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
 import subprocess
 import time
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Mapping
 
 from topt_runtime.bep_execution import canonical_output_directory_key, find_test_output_directories
 
@@ -56,6 +56,17 @@ def read_bazel_metadata(output_dir: Path | None) -> tuple[dict | None, str | Non
     except (OSError, UnicodeError, json.JSONDecodeError):
         return None, "bazel_metadata_invalid"
     return (value, None) if isinstance(value, dict) else (None, "bazel_metadata_invalid")
+
+
+def read_task_metadata(task: FileTask) -> tuple[dict | None, str | None]:
+    """Read a task's target sidecar and add the strategy BEP reported for its attempt.
+
+    A target without a sidecar still gets the strategy; an invalid or unsafe one keeps its warning.
+    """
+    metadata, warning = read_bazel_metadata(task.test_outputs_dir)
+    if task.execution_strategy and warning is None:
+        metadata = {**(metadata or {}), "bazel.execution.strategy": task.execution_strategy}
+    return metadata, warning
 
 
 def read_target_label(output_dir: Path) -> str | None:
@@ -293,6 +304,63 @@ def discover_file_tasks_with_ddtest(
         raise NativeDiscoveryUnavailable(str(exc)) from exc
     return DiscoveryResult(outputs=outputs, tasks=tasks, discovered_by_type=count_tasks_by_payload_type(tasks),
                            warning_codes=warnings)
+
+
+def bind_output_roots(
+    results: Iterable[DiscoveryResult],
+    output_roots: Mapping[str, Path],
+    *,
+    max_depth: int = 0,
+    staged_output_keys: Iterable[str] = (),
+) -> DiscoveryResult:
+    """Merge per-root discoveries, taking each bound output key only from its BEP root.
+
+    Whole-root discovery keeps the first directory for a key, so a stale copy in
+    another configuration's testlogs could replace the fresh output BEP reported.
+    Each result must come from one root discovered without staged_output_keys.
+    """
+    selected_for_staging = frozenset(key.replace("\\", "/").lstrip("/") for key in staged_output_keys if key)
+    per_root_warnings = {"selected_staged_output_missing", "max_depth_may_be_too_shallow"}
+    warnings: list[str] = []
+    candidates: dict[str, list[tuple[DiscoveredOutput, list[FileTask]]]] = {}
+    for result in results:
+        warnings.extend(code for code in result.warning_codes if code not in per_root_warnings)
+        tasks_by_output: dict[Path, list[FileTask]] = {}
+        for task in result.tasks:
+            tasks_by_output.setdefault(task.test_outputs_dir, []).append(task)
+        for output in result.outputs:
+            candidates.setdefault(output.output_key, []).append((output, tasks_by_output.get(output.path, [])))
+
+    outputs: list[DiscoveredOutput] = []
+    tasks: list[FileTask] = []
+    for output_key in sorted(candidates):
+        if output_key in selected_for_staging:
+            accepted = [candidate for candidate in candidates[output_key] if candidate[0].staged]
+            if not accepted:
+                warnings.append("selected_staged_output_missing")
+        elif output_key in output_roots:
+            accepted = [candidate for candidate in candidates[output_key]
+                        if candidate[0].scan_root == output_roots[output_key]]
+        else:
+            accepted = candidates[output_key]
+        if accepted:
+            outputs.append(accepted[0][0])
+            tasks.extend(accepted[0][1])
+    if max_depth > 0 and not outputs:
+        warnings.append("max_depth_may_be_too_shallow")
+    tasks = [replace(task, task_id=f"file-{index:06d}") for index, task in enumerate(tasks, start=1)]
+    return DiscoveryResult(outputs=tuple(outputs), tasks=tuple(tasks),
+                           discovered_by_type=count_tasks_by_payload_type(tasks),
+                           warning_codes=tuple(dict.fromkeys(warnings)))
+
+
+def with_execution_strategies(
+    discovery: DiscoveryResult,
+    strategies: Mapping[str, str],
+) -> DiscoveryResult:
+    """Attach the strategy BEP reported for each task's output, such as remote or linux-sandbox."""
+    return replace(discovery, tasks=tuple(
+        replace(task, execution_strategy=strategies.get(task.output_key)) for task in discovery.tasks))
 
 
 def payload_latest_mtime(discovery: DiscoveryResult) -> float:
