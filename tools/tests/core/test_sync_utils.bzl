@@ -177,6 +177,15 @@ def _known_tests_pages_merge_test(ctx):
         "merging must not change the pages",
     )
 
+    # A malformed module is left out rather than merged as an empty one.
+    asserts.equals(
+        env,
+        {"module_a": {"suite": ["TestOne"]}},
+        merge_known_tests_pages_for_tests([
+            {"data": {"attributes": {"tests": {"module-a": None, "module_a": {"suite": ["TestOne"]}}}}},
+        ])["data"]["attributes"]["tests"],
+    )
+
     # An unpaginated response keeps its shape, including maps of test names.
     unpaginated = {"data": {"attributes": {"tests": {"module": {"suite": {"TestOne": {}}}}}}}
     asserts.equals(env, unpaginated, merge_known_tests_pages_for_tests([unpaginated]))

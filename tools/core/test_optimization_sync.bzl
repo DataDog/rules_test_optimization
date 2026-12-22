@@ -2672,9 +2672,11 @@ def _merge_known_tests_pages(responses):
         if type(page_tests) != "dict":
             continue
         for module, suites in page_tests.items():
-            merged_suites = tests.setdefault(module, {})
+            # A malformed module must not become an empty one, which module
+            # splitting would give a label before the valid module's.
             if type(suites) != "dict":
                 continue
+            merged_suites = tests.setdefault(module, {})
             for suite, names in suites.items():
                 merged_suites[suite] = _merge_known_tests_names(merged_suites.get(suite), names)
     merged_attributes = {key: value for key, value in attributes.items() if key not in ("page_info", "tests")}
