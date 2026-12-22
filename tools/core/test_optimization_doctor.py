@@ -680,23 +680,33 @@ def _candidate_output_dirs_with_bep_roots(testlogs_dir: Path | None, sources: Be
     return output_dirs
 
 
-def _bound_output_dirs(label: str, output_dirs: list[Path], sources: BepTestOutputSources) -> list[Path]:
-    """An expected target's output directories that the BEP binds to the root they are in.
+def _bound_output_dirs(
+    label: str, output_dirs: list[Path], sources: BepTestOutputSources, testlogs_dir: Path | None,
+) -> list[Path]:
+    """An expected target's output directories, each from the root that the BEP binds its key to.
 
-    A target that the BEP reports under its own roots keeps only the outputs
-    that one of its runs wrote there, so a stale copy of another run's output
-    in one of those roots is left out. Other targets keep every output.
+    A target that the BEP reports under its own roots keeps an output in one of
+    those roots only when one of its runs wrote that key there, so a stale copy
+    of another run's output is left out. Under the local testlogs root it keeps
+    the outputs whose key no present root binds, as the uploader does: their
+    run's root is not on this machine, or the BEP named no test.outputs for
+    them. Other targets keep every output.
     """
     roots = sources.roots_by_label.get(label)
     if not roots:
         return output_dirs
+    local = testlogs_dir.resolve() if testlogs_dir is not None else None
     bound = []
     for output_dir in output_dirs:
         resolved = _resolved(output_dir)
-        for root in roots:
-            if resolved.is_relative_to(root) and sources.roots_by_key.get(_output_key_under(root, resolved)) == root:
+        # The most specific root decides: a BEP root can sit under TESTLOGS_DIR.
+        root = next((root for root in roots if root != local and resolved.is_relative_to(root)), None)
+        if root is not None:
+            if sources.roots_by_key.get(_output_key_under(root, resolved)) == root:
                 bound.append(output_dir)
-                break
+        elif local is not None and resolved.is_relative_to(local):
+            if sources.roots_by_key.get(_output_key_under(local, resolved), local) == local:
+                bound.append(output_dir)
     return bound
 
 
@@ -3853,20 +3863,29 @@ def _run_doctor(args: argparse.Namespace, report: dict[str, Any]) -> int:
             _warn("BEP freshness source was selected but no BEP JSON file was configured; skipping BEP freshness validation")
 
         # Only a BEP that freshness accepted moves outputs to its roots: with
-        # freshness disabled, or an optional BEP that is missing or rejected,
-        # validation stays on bazel-testlogs.
-        bep_sources = _present_bep_test_output_sources(bep_files if freshness is not None else [])
+        # freshness disabled, even when the BEP is read to stage artifacts, or
+        # an optional BEP that is missing or rejected, validation stays on
+        # bazel-testlogs.
+        bep_sources = _present_bep_test_output_sources(
+            bep_files if freshness is not None and args.freshness_mode != "disabled" else [])
 
         if expected_targets:
             output_dirs = []
             target_by_output_dir = {}
+            # A target that the BEP reports under its own roots is also looked
+            # up under bazel-testlogs, for the outputs that no present root binds.
+            local_root = testlogs_dir.resolve() if testlogs_dir is not None else None
+            roots_by_label = {
+                label: roots + ((local_root,) if local_root is not None and local_root not in roots else ())
+                for label, roots in bep_sources.roots_by_label.items()
+            }
             for label, target_output_dirs in _expected_targets_outputs(
                 testlogs_dir,
                 expected_targets,
                 allow_missing=staging_requested or bool(bep_files),
-                testlogs_dirs_by_label=bep_sources.roots_by_label,
+                testlogs_dirs_by_label=roots_by_label,
             ):
-                target_output_dirs = _bound_output_dirs(label, target_output_dirs, bep_sources)
+                target_output_dirs = _bound_output_dirs(label, target_output_dirs, bep_sources, testlogs_dir)
                 output_dirs.extend(target_output_dirs)
                 for output_dir in target_output_dirs:
                     target_by_output_dir[_resolved(output_dir)] = label

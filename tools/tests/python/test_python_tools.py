@@ -2071,7 +2071,6 @@ class TestOptimizationDoctorTests(unittest.TestCase):
             top = root / "bazel-out" / "k8-fastbuild" / "testlogs"
             transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
             top.mkdir(parents=True)
-            (root / "bazel-testlogs").symlink_to(top, target_is_directory=True)
             sharded = transitioned / "pkg" / "a" / "shard_1_of_2" / "test.outputs"
             self._write_bep_root_output(sharded, "//pkg:a")
             # The unsharded run wrote under bazel-testlogs, where its output is
@@ -2083,9 +2082,33 @@ class TestOptimizationDoctorTests(unittest.TestCase):
             bep = root / "bep.json"
             self._write_bep(bep, [shard_result, plain_result])
             rc, logs = self._run_doctor_main(root, ["--config", str(config), f"--bep-json={bep}",
-                                                    "--freshness-source=bep", "--freshness-mode=required"], {})
+                                                    "--freshness-source=bep", "--freshness-mode=required"],
+                                             {"TESTLOGS_DIR": str(top)})
             self.assertNotEqual(0, rc, logs)
             self.assertIn("fresh shard produced no test-result evidence: //pkg:a", logs)
+
+    def test_expected_outputs_whose_bep_root_is_missing_come_from_bazel_testlogs(self) -> None:
+        """A run whose root is not on this machine keeps its output under bazel-testlogs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = self._write_doctor_config(root, ["//pkg:a"])
+            top = root / "bazel-out" / "k8-fastbuild" / "testlogs"
+            transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            sharded = transitioned / "pkg" / "a" / "shard_1_of_2" / "test.outputs"
+            self._write_bep_root_output(sharded, "//pkg:a")
+            self._write_bep_root_output(top / "pkg" / "a" / "test.outputs", "//pkg:a")
+            shard_result = self._bep_test_result("//pkg:a", sharded.as_uri())
+            # The unsharded run's root is not on this machine.
+            elsewhere = root / "bazel-out" / "k8-fastbuild-ST-ffff" / "testlogs" / "pkg" / "a" / "test.outputs"
+            plain_result = self._bep_test_result("//pkg:a", elsewhere.as_uri())
+            plain_result["id"]["testResult"]["run"] = 2
+            bep = root / "bep.json"
+            self._write_bep(bep, [shard_result, plain_result])
+            rc, logs = self._run_doctor_main(root, ["--config", str(config), f"--bep-json={bep}",
+                                                    "--freshness-source=bep", "--freshness-mode=required"],
+                                             {"TESTLOGS_DIR": str(top)})
+            self.assertEqual(0, rc, logs)
+            self.assertIn("validated 2 test output", logs)
 
     def test_a_failed_ddtest_discovery_warns_and_finds_the_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

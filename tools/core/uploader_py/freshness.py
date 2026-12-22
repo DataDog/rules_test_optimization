@@ -302,8 +302,9 @@ def prepare_freshness(
     execution_strategies: dict[str, str] = {}
     local_root = local_testlogs_root.resolve() if local_testlogs_root is not None else None
     # Only a BEP that freshness accepted moves outputs or tags strategies: an
-    # optional BEP that it rejected leaves discovery on the local root.
-    if doctor_runtime is not None and doctor_freshness is not None:
+    # optional BEP that it rejected, or one read only to stage artifacts with
+    # freshness disabled, leaves discovery on the local root.
+    if doctor_runtime is not None and doctor_freshness is not None and config.freshness_mode != "disabled":
         sources = doctor_runtime._present_bep_test_output_sources(list(bep_files))
         execution_strategies = dict(sources.strategies)
         # Tests with their own configuration write outside bazel-testlogs.
