@@ -169,6 +169,7 @@ load(
     "go_settings_drop_what_mini_ignores_test",
     "go_settings_without_attributes_test",
     "http_execute_timeout_seconds_test",
+    "known_tests_pages_merge_test",
     "load_github_event_payload_ctx_test",
     "local_git_metadata_detached_head_has_no_branch_test",
     "local_git_metadata_fills_empty_fields_test",
@@ -1573,6 +1574,12 @@ test_management_response_id_canonicalization_test(
     timeout = "short",
 )
 
+known_tests_pages_merge_test(
+    name = "known_tests_pages_merge_test",
+    size = "small",
+    timeout = "short",
+)
+
 count_flaky_tests_response_tests_test(
     name = "count_flaky_tests_response_tests_test",
     size = "small",
@@ -1967,6 +1974,7 @@ test_suite(
         ":http_execute_timeout_seconds_test",
         ":invalid_manifest_failure_test",
         ":invalid_service_derivation_failure_test",
+        ":known_tests_pages_merge_test",
         ":legacy_batching_failure_test",
         ":legacy_doctor_failure_test",
         ":legacy_http_keep_alive_failure_test",

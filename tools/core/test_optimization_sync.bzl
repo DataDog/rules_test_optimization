@@ -2561,12 +2561,15 @@ def _perform_dd_settings_request(ctx, api_key, env_data, settings_file, debug, h
         http_policy = http_policy,
     )
 
-def _perform_dd_known_tests_request(ctx, api_key, env_data, known_tests_file, debug, osinfo = None, http_policy = None, runtime = None, request_dir = ""):
-    """Build and execute CI Visibility known-tests request."""
+# Bounds the known-tests page loop, since Starlark has no while loop.
+_KNOWN_TESTS_MAX_PAGES = 1000
 
-    # _perform_dd_known_tests_request: build and send the Known Tests request.
-    # - Writes the JSON response body to `known_tests_file`.
-    # - Returns structured response metadata for telemetry reconstruction.
+def _perform_dd_known_tests_request(ctx, api_key, env_data, known_tests_file, debug, osinfo = None, http_policy = None, runtime = None, request_dir = ""):
+    """Build and execute CI Visibility known-tests requests, one per page."""
+
+    # _perform_dd_known_tests_request: build and send the Known Tests requests.
+    # - Writes the merged JSON response to `known_tests_file`.
+    # - Returns each page's response metadata for telemetry reconstruction.
     # Datadog Known Tests endpoint
     # Path: api/v2/ci/libraries/tests
     # Type: ci_app_libraries_tests_request
@@ -2583,38 +2586,123 @@ def _perform_dd_known_tests_request(ctx, api_key, env_data, known_tests_file, de
     configurations_json = _build_configurations_json(ctx, debug, osinfo = osinfo, runtime = runtime)
     configurations = json.decode(configurations_json)
 
-    # Build request payload using json.encode for proper escaping
-    payload = {
-        "data": {
-            "id": "1",
-            "type": "ci_app_libraries_tests_request",
-            "attributes": {
-                "service": service,
-                "env": environment,
-                "repository_url": repository_url,
-                "configurations": configurations,
-            },
-        },
-    }
-    body = json.encode(payload)
-
-    # Log the request body for debugging when enabled
-    log_debug(debug, "http", "KnownTests request body: %s" % body)
-
     headers = {
         "DD-API-KEY": api_key,
     }
 
-    return _http_post_json(
-        ctx,
-        url,
-        headers,
-        body,
-        _request_body_path(request_dir, "known_tests.request.json"),
-        known_tests_file,
-        debug,
-        http_policy = http_policy,
+    # Page like dd-trace-go: an empty page_info asks for the first page, and
+    # each next page sends the previous response's cursor as page_state. A
+    # service with tens of thousands of tests gets HTTP 413 without it.
+    pages = []
+    sent_cursors = {"": True}
+    page_state = ""
+    for page in range(_KNOWN_TESTS_MAX_PAGES):
+        payload = {
+            "data": {
+                "id": "1",
+                "type": "ci_app_libraries_tests_request",
+                "attributes": {
+                    "service": service,
+                    "env": environment,
+                    "repository_url": repository_url,
+                    "configurations": configurations,
+                    "page_info": {"page_state": page_state} if page_state else {},
+                },
+            },
+        }
+        body = json.encode(payload)
+        log_debug(debug, "http", "KnownTests request body (page %d): %s" % (page + 1, body))
+        page_file = _request_body_path(request_dir, "known_tests.response.page%d.json" % (page + 1))
+        page_result = _http_post_json(
+            ctx,
+            url,
+            headers,
+            body,
+            _request_body_path(request_dir, "known_tests.request.json"),
+            page_file,
+            debug,
+            http_policy = http_policy,
+        )
+        response = _decode_json_object_or_fail(ctx.read(ctx.path(page_file)), known_tests_file)
+        ctx.delete(page_file)
+        pages.append(struct(result = page_result, response = response))
+        data = response.get("data")
+        attributes = data.get("attributes") if type(data) == "dict" else None
+        page_info = attributes.get("page_info") if type(attributes) == "dict" else None
+        if type(page_info) != "dict" or not page_info.get("has_next"):
+            ctx.file(known_tests_file, json.encode(_merge_known_tests_pages([p.response for p in pages])) + "\n")
+            return [p.result for p in pages]
+
+        # A next page needs a cursor not sent yet: an earlier one would request
+        # the same pages forever.
+        cursor = page_info.get("cursor")
+        if type(cursor) != "string" or cursor in sent_cursors:
+            fail_with_prefix(
+                "test_optimization_sync",
+                "known tests response: page %d has a next page without a new cursor" % (page + 1),
+            )
+        sent_cursors[cursor] = True
+        page_state = cursor
+
+    fail_with_prefix(
+        "test_optimization_sync",
+        "known tests response: more than %d pages" % _KNOWN_TESTS_MAX_PAGES,
     )
+    return []
+
+def _merge_known_tests_pages(responses):
+    """Merge known-tests pages into one response in the unpaginated shape.
+
+    The first page supplies the envelope. Each page adds its suites' tests to
+    the same module and suite, and the merged response has no page_info, so the
+    module splitting and the runtimes read it as an unpaginated response.
+    """
+    first = responses[0]
+    data = first.get("data")
+    if type(data) != "dict":
+        return first
+    attributes = data.get("attributes")
+    if type(attributes) != "dict":
+        return first
+    tests = {}
+    for response in responses:
+        page_data = response.get("data")
+        page_attributes = page_data.get("attributes") if type(page_data) == "dict" else None
+        page_tests = page_attributes.get("tests") if type(page_attributes) == "dict" else None
+        if type(page_tests) != "dict":
+            continue
+        for module, suites in page_tests.items():
+            # A malformed module must not become an empty one, which module
+            # splitting would give a label before the valid module's.
+            if type(suites) != "dict":
+                continue
+            merged_suites = tests.setdefault(module, {})
+            for suite, names in suites.items():
+                merged_suites[suite] = _merge_known_tests_names(merged_suites.get(suite), names)
+    merged_attributes = {key: value for key, value in attributes.items() if key not in ("page_info", "tests")}
+    if "tests" in attributes or tests:
+        merged_attributes["tests"] = tests
+    merged_data = dict(data)
+    merged_data["attributes"] = merged_attributes
+    merged = dict(first)
+    merged["data"] = merged_data
+    return merged
+
+def _merge_known_tests_names(existing, names):
+    """Merge one page's tests for a suite into the tests already merged.
+
+    The API lists a suite's tests as an array; a map of names is merged by key.
+    """
+    if existing == None:
+        return names
+    if type(existing) == "list" and type(names) == "list":
+        return existing + names
+    if type(existing) == "dict" and type(names) == "dict":
+        return existing | names
+    return names
+
+# Public alias for tests, defined after the function it names.
+merge_known_tests_pages_for_tests = _merge_known_tests_pages
 
 def _perform_dd_test_management_tests_request(ctx, api_key, env_data, test_management_file, debug, http_policy = None, request_dir = ""):
     """Build and execute CI Visibility test-management request."""
@@ -3015,7 +3103,7 @@ def _materialize_enabled_context(ctx, spec, emit_surface = True):
     module_specs_tm = []
     if known_tests_enabled:
         _report_progress(ctx, "test_optimization_sync: downloading known tests")
-        known_tests_result = _perform_dd_known_tests_request(
+        known_tests_results = _perform_dd_known_tests_request(
             ctx,
             api_key,
             env_data,
@@ -3028,9 +3116,12 @@ def _materialize_enabled_context(ctx, spec, emit_surface = True):
         )
         _report_progress(ctx, "test_optimization_sync: known tests complete")
         known_tests_obj = _decode_json_object_or_fail(ctx.read(ctx.path(known_tests_file)), known_tests_file)
-        _append_telemetry_count(telemetry_facts, "known_tests.request")
-        _append_telemetry_distribution(telemetry_facts, "known_tests.request_ms", known_tests_result.get("duration_ms", 0))
-        _append_telemetry_distribution(telemetry_facts, "known_tests.response_bytes", known_tests_result.get("response_bytes", 0))
+
+        # Like dd-trace-go, count each page as a request, with its own duration and size.
+        for known_tests_result in known_tests_results:
+            _append_telemetry_count(telemetry_facts, "known_tests.request")
+            _append_telemetry_distribution(telemetry_facts, "known_tests.request_ms", known_tests_result.get("duration_ms", 0))
+            _append_telemetry_distribution(telemetry_facts, "known_tests.response_bytes", known_tests_result.get("response_bytes", 0))
         _append_telemetry_distribution(telemetry_facts, "known_tests.response_tests", _count_known_tests_response_tests(known_tests_obj))
     else:
         log_debug(debug, "known_tests", "known_tests_enabled is false; writing empty known tests file")

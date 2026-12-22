@@ -31,6 +31,11 @@ versioning.
   target as well as the hidden one. Since Bazel 9 the test action runs in the
   `test` exec group, which ignores `exec_compatible_with`, so the `.topt`
   target lost the caller's execution constraints.
+- The sync requests known tests in pages, as dd-trace-go does, and merges
+  them into the same unpaginated `known_tests.json`. One request for a
+  service with about 90,000 tests failed with HTTP `413`. A next page without
+  a new cursor, or more than 1,000 pages, fails the sync instead of looping.
+  Telemetry counts each page as a known-tests request.
 
 ### Changed
 

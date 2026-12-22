@@ -2999,6 +2999,42 @@ run_retry_sync_case \
   "retry-known-tests-service" \
   2
 
+# Scenario: known tests arrive in pages and merge into one unpaginated file.
+# The mock rejects a page_state that does not follow the previous cursor.
+run_retry_sync_case \
+  "ws_paginated_known_tests" \
+  "test_optimization_data_paginated_known_tests" \
+  "paginated-known-tests-service" \
+  "/api/v2/ci/libraries/tests" \
+  "service" \
+  "paginated-known-tests-service" \
+  3
+PAGINATED_KNOWN_TESTS_FILE="$(find "$OUT_BASE/external" -maxdepth 1 -type d \
+  -name '*test_optimization_data_paginated_known_tests' -print -quit)/.testoptimization/cache/http/known_tests.json"
+if ! jq -e '. == {
+  "data": {
+    "id": "1",
+    "type": "ci_app_libraries_tests",
+    "attributes": {
+      "tests": {
+        "moduleA": {"suiteA": ["test1", "test2"], "suiteB": ["test3"]},
+        "module-b": {"suiteC": ["test4"]}
+      }
+    }
+  }
+}' "$PAGINATED_KNOWN_TESTS_FILE" >/dev/null; then
+  echo "error: paginated known tests were not merged into one unpaginated response"
+  cat "$PAGINATED_KNOWN_TESTS_FILE" || true
+  exit 1
+fi
+
+run_malformed_sync_case \
+  "ws_repeated_cursor_known_tests" \
+  "test_optimization_data_repeated_cursor_known_tests" \
+  "repeated-cursor-known-tests-service" \
+  "known tests response" \
+  "has a next page without a new cursor"
+
 run_retry_sync_case \
   "ws_retry_test_management" \
   "test_optimization_data_retry_test_management" \
