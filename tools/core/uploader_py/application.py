@@ -681,8 +681,13 @@ def _discover_payloads(
     native: list[Path] = [ddtest] if ddtest is not None else []
     fallback_warnings: list[str] = []
 
+    # Any root other than the local and staged ones is a BEP root, which
+    # supplies only the outputs bound to it, even when it is the only root.
+    bep_roots = any(not root.staged and root.path.resolve() != preparation.local_root
+                    for root in preparation.scan_roots)
+
     def scan() -> DiscoveryResult:
-        if preparation.output_roots and len(preparation.scan_roots) > 1:
+        if preparation.output_roots and bep_roots:
             return bind_output_roots(
                 [scan_roots((root,), ()) for root in preparation.scan_roots],
                 preparation.output_roots,

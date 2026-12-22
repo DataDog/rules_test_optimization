@@ -680,6 +680,26 @@ def _candidate_output_dirs_with_bep_roots(testlogs_dir: Path | None, sources: Be
     return output_dirs
 
 
+def _bound_output_dirs(label: str, output_dirs: list[Path], sources: BepTestOutputSources) -> list[Path]:
+    """An expected target's output directories that the BEP binds to the root they are in.
+
+    A target that the BEP reports under its own roots keeps only the outputs
+    that one of its runs wrote there, so a stale copy of another run's output
+    in one of those roots is left out. Other targets keep every output.
+    """
+    roots = sources.roots_by_label.get(label)
+    if not roots:
+        return output_dirs
+    bound = []
+    for output_dir in output_dirs:
+        resolved = _resolved(output_dir)
+        for root in roots:
+            if resolved.is_relative_to(root) and sources.roots_by_key.get(_output_key_under(root, resolved)) == root:
+                bound.append(output_dir)
+                break
+    return bound
+
+
 def _output_key_under(root: Path, output_dir: Path) -> str:
     return canonical_output_directory_key(output_dir.relative_to(root).as_posix())
 
@@ -3781,8 +3801,9 @@ def _run_doctor(args: argparse.Namespace, report: dict[str, Any]) -> int:
     testlogs_dir = _resolve_testlogs_dir(
         workspace,
         # Expected-target validation below uses BEP to distinguish a missing
-        # output from a cached or platform-skipped target.
-        allow_missing=staging_requested or bool(expected_targets and bep_files),
+        # output from a cached or platform-skipped target, and discovery can
+        # find outputs under the BEP's roots.
+        allow_missing=staging_requested or bool(bep_files),
     )
 
     if config["forbid_dd_git_test_env"]:
@@ -3809,39 +3830,8 @@ def _run_doctor(args: argparse.Namespace, report: dict[str, Any]) -> int:
     target_by_output_dir: dict[Path, str]
     freshness: BepFreshness | None = None
 
-    # With optional freshness, a missing BEP falls back to local validation,
-    # so the BEP files that remain do not move outputs to their roots.
-    bep_roots_usable = bool(bep_files) and (
-        args.freshness_mode != "optional" or staging_requested or all(path.is_file() for path in bep_files))
-    bep_sources = _present_bep_test_output_sources(bep_files if bep_roots_usable else [])
-
     try:
-        if expected_targets:
-            output_dirs = []
-            target_by_output_dir = {}
-            for label, target_output_dirs in _expected_targets_outputs(
-                testlogs_dir,
-                expected_targets,
-                allow_missing=staging_requested or bool(bep_files),
-                testlogs_dirs_by_label=bep_sources.roots_by_label,
-            ):
-                output_dirs.extend(target_output_dirs)
-                for output_dir in target_output_dirs:
-                    target_by_output_dir[_resolved(output_dir)] = label
-        else:
-            output_dirs = _candidate_output_dirs_with_bep_roots(testlogs_dir, bep_sources)
-            target_by_output_dir = {}
-            if not output_dirs and not staging_requested:
-                _fail(f"no Test Optimization output directories found under {testlogs_dir}")
-
-        local_output_keys = {_local_test_output_key(output_dir, testlogs_dir=testlogs_dir) for output_dir in output_dirs}
-        staging_enabled = _artifact_staging_enabled(args, local_output_keys)
-        # Strict BEP freshness reads only the outputs of fresh expected
-        # targets, and inspects them when it selects them; otherwise the
-        # doctor may read every output.
-        if not (expected_targets and bep_files and args.freshness_mode != "disabled" and policy.strict_bep
-                and not staging_enabled):
-            _inspect_outputs(output_dirs)
+        staging_enabled = _artifact_staging_enabled(args, set())
         if bep_files:
             if args.freshness_mode != "disabled" or staging_enabled:
                 freshness = _parse_bep_freshness(
@@ -3861,6 +3851,39 @@ def _run_doctor(args: argparse.Namespace, report: dict[str, Any]) -> int:
             )
         elif args.freshness_source == "bep":
             _warn("BEP freshness source was selected but no BEP JSON file was configured; skipping BEP freshness validation")
+
+        # Only a BEP that freshness accepted moves outputs to its roots: with
+        # freshness disabled, or an optional BEP that is missing or rejected,
+        # validation stays on bazel-testlogs.
+        bep_sources = _present_bep_test_output_sources(bep_files if freshness is not None else [])
+
+        if expected_targets:
+            output_dirs = []
+            target_by_output_dir = {}
+            for label, target_output_dirs in _expected_targets_outputs(
+                testlogs_dir,
+                expected_targets,
+                allow_missing=staging_requested or bool(bep_files),
+                testlogs_dirs_by_label=bep_sources.roots_by_label,
+            ):
+                target_output_dirs = _bound_output_dirs(label, target_output_dirs, bep_sources)
+                output_dirs.extend(target_output_dirs)
+                for output_dir in target_output_dirs:
+                    target_by_output_dir[_resolved(output_dir)] = label
+        else:
+            output_dirs = _candidate_output_dirs_with_bep_roots(testlogs_dir, bep_sources)
+            target_by_output_dir = {}
+            if not output_dirs and not staging_requested:
+                if testlogs_dir is None:
+                    _fail("could not find bazel-testlogs; set TESTLOGS_DIR or run from the Bazel workspace root")
+                _fail(f"no Test Optimization output directories found under {testlogs_dir}")
+
+        # Strict BEP freshness reads only the outputs of fresh expected
+        # targets, and inspects them when it selects them; otherwise the
+        # doctor may read every output.
+        if not (expected_targets and bep_files and args.freshness_mode != "disabled" and policy.strict_bep
+                and not staging_enabled):
+            _inspect_outputs(output_dirs)
 
         selected_bep_artifact_outputs: set[tuple[str, str]] = set()
         blocked_bep_artifact_labels: set[str] = set()

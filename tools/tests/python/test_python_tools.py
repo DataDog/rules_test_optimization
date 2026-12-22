@@ -2009,6 +2009,84 @@ class TestOptimizationDoctorTests(unittest.TestCase):
             self.assertEqual(0, rc, stderr.getvalue())
             self.assertIn("validated 1 test output", stdout.getvalue() + stderr.getvalue())
 
+    @staticmethod
+    def _write_bep_root_output(output: Path, label: str) -> None:
+        (output / "payloads" / "tests").mkdir(parents=True)
+        (output / "payloads" / "tests" / "span_events_1.json").write_text(
+            '{"events":[{"type":"test","content":{}}]}', encoding="utf-8")
+        (output / "bazel_target_metadata.json").write_text(
+            json.dumps({"bazel.target": label, "bazel.go.payload_selection": "module"}), encoding="utf-8")
+
+    def _run_doctor_main(self, root: Path, arguments: list[str], environment: dict[str, str]) -> tuple[int, str]:
+        stderr, stdout = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"BUILD_WORKSPACE_DIRECTORY": str(root), **environment}), \
+                contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(stdout):
+            try:
+                rc = self.mod.main(arguments)
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 1
+        return rc, stdout.getvalue() + stderr.getvalue()
+
+    def test_discovery_mode_needs_no_bazel_testlogs_when_the_bep_has_roots(self) -> None:
+        """Without expected targets or bazel-testlogs, the doctor finds outputs under the BEP's roots."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = self._write_doctor_config(root, [])
+            output = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs" / "pkg" / "a" / "test.outputs"
+            self._write_bep_root_output(output, "//pkg:a")
+            bep = root / "bep.json"
+            self._write_bep(bep, [self._bep_test_result("//pkg:a", output.as_uri())])
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("TESTLOGS_DIR", None)
+                rc, logs = self._run_doctor_main(root, ["--config", str(config), f"--bep-json={bep}",
+                                                        "--freshness-source=bep", "--freshness-mode=required"], {})
+            self.assertEqual(0, rc, logs)
+            self.assertIn("validated 1 test output", logs)
+
+    def test_bep_roots_apply_only_when_freshness_accepts_the_bep(self) -> None:
+        """Freshness disabled, or an optional BEP it rejects, keeps validation on bazel-testlogs."""
+        for mode, broken in (("disabled", False), ("optional", True)):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                config = self._write_doctor_config(root, ["//pkg:a"])
+                self._write_bep_root_output(root / "pkg" / "a" / "test.outputs", "//pkg:a")
+                # The BEP's root for //pkg:a exists without the output.
+                transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+                (transitioned / "pkg" / "a").mkdir(parents=True)
+                bep = root / "bep.json"
+                self._write_bep(bep, [self._bep_test_result("//pkg:a", (transitioned / "pkg" / "a" / "test.outputs").as_uri())])
+                if broken:
+                    bep.write_text(bep.read_text(encoding="utf-8") + "{broken\n", encoding="utf-8")
+                rc, logs = self._run_doctor_main(root, ["--config", str(config), f"--bep-json={bep}",
+                                                        "--freshness-source=bep", f"--freshness-mode={mode}"],
+                                                 {"TESTLOGS_DIR": str(root)})
+                self.assertEqual(0, rc, logs)
+                self.assertIn("validated 1 test output", logs)
+
+    def test_expected_target_outputs_are_bound_to_the_run_that_wrote_them(self) -> None:
+        """A stale copy of one run's output in another run's root is not fresh evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = self._write_doctor_config(root, ["//pkg:a"])
+            top = root / "bazel-out" / "k8-fastbuild" / "testlogs"
+            transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            top.mkdir(parents=True)
+            (root / "bazel-testlogs").symlink_to(top, target_is_directory=True)
+            sharded = transitioned / "pkg" / "a" / "shard_1_of_2" / "test.outputs"
+            self._write_bep_root_output(sharded, "//pkg:a")
+            # The unsharded run wrote under bazel-testlogs, where its output is
+            # missing; an earlier copy remains under the sharded run's root.
+            self._write_bep_root_output(transitioned / "pkg" / "a" / "test.outputs", "//pkg:a")
+            shard_result = self._bep_test_result("//pkg:a", sharded.as_uri())
+            plain_result = self._bep_test_result("//pkg:a", (top / "pkg" / "a" / "test.outputs").as_uri())
+            plain_result["id"]["testResult"]["run"] = 2
+            bep = root / "bep.json"
+            self._write_bep(bep, [shard_result, plain_result])
+            rc, logs = self._run_doctor_main(root, ["--config", str(config), f"--bep-json={bep}",
+                                                    "--freshness-source=bep", "--freshness-mode=required"], {})
+            self.assertNotEqual(0, rc, logs)
+            self.assertIn("fresh shard produced no test-result evidence: //pkg:a", logs)
+
     def test_a_failed_ddtest_discovery_warns_and_finds_the_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

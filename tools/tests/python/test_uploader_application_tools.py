@@ -243,6 +243,51 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual("remote", received["race"]["bazel.execution.strategy"])
             self.assertEqual("//pkg:race", received["race"]["bazel.target"])
 
+    def test_a_lone_bep_root_supplies_only_the_outputs_bound_to_it(self) -> None:
+        """Without bazel-testlogs, the only BEP root still holds stale copies of other tests' outputs."""
+        with tempfile.TemporaryDirectory() as raw_root:
+            root = Path(raw_root).resolve()
+            transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            outputs = {
+                "race": transitioned / "pkg" / "race" / "test.outputs",
+                # An earlier run of //pkg:old, whose current root is not on this machine.
+                "old": transitioned / "pkg" / "old" / "test.outputs",
+            }
+            for name, output in outputs.items():
+                _write_payload(output, "tests", "events.json",
+                               {"version": 1, "events": [{"type": "test", "content": {"meta": {"event.id": name}}}]})
+                (output / "bazel_target_metadata.json").write_text(
+                    json.dumps({"bazel.target": "//pkg:" + name, "bazel.package": "pkg"}))
+            elsewhere = root / "bazel-out" / "k8-fastbuild-ST-ffff" / "testlogs" / "pkg" / "old" / "test.outputs"
+            events = [_bep_test_result("//pkg:race", output=outputs["race"]),
+                      _bep_test_result("//pkg:old", output=elsewhere)]
+            bep = root / "bep.json"
+            bep.write_text(complete_bep_json("\n".join(json.dumps(event) for event in events), invocation=str(bep)))
+            config = self._config(root, dry_run=False, allow_cached_payload_uploads=False,
+                extra_environment={"DD_API_KEY": "dummy", "DD_TEST_OPTIMIZATION_KEEP_PAYLOADS": "true",
+                                   "TESTLOGS_DIR": ""},
+                extra_arguments=("--freshness-source=bep", "--freshness-mode=required", "--workers=1",
+                                 f"--bep-json={bep}"))
+            received: list[str] = []
+
+            class Transport:
+                def post_json(self, _url, _headers, body, **_kwargs):
+                    data = body.read_bytes() if isinstance(body, Path) else bytes(body)
+                    if data[:2] == b"\x1f\x8b":
+                        data = gzip.decompress(data)
+                    received.extend(event["content"]["meta"]["event.id"] for event in json.loads(data).get("events", []))
+                    return HttpResult(200, 1)
+
+                def close(self):
+                    pass
+
+            diagnostics = StringIO()
+            run_uploader(config, resolver=RunfilesResolver.from_environment(cwd=root, environ={}),
+                endpoints=build_endpoints(config), logger=configure_logging(debug=False, stream=diagnostics),
+                stream=StringIO(), transport_factory=Transport)
+
+            self.assertEqual(["race"], received, diagnostics.getvalue())
+
     def _config(
         self,
         root: Path,
