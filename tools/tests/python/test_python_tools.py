@@ -2135,21 +2135,23 @@ class TestOptimizationDoctorTests(unittest.TestCase):
 
     def test_a_package_named_testlogs_under_bazel_testlogs_has_fresh_evidence(self) -> None:
         """//pkg/testlogs:target under the local testlogs root keeps its package in the evidence key."""
-        # Under a custom root, the BEP strips the path to the part after its
-        # last testlogs component, and so does the local key.
-        for layout in (("bazel-out", "k8-fastbuild", "testlogs"), ("copy", "testlogs")):
-            with self.subTest(layout=layout):
-                self._validate_a_package_named_testlogs(layout)
+        for copied in (False, True):
+            with self.subTest(copied=copied):
+                self._validate_a_package_named_testlogs(copied)
 
-    def _validate_a_package_named_testlogs(self, layout: tuple[str, ...]) -> None:
+    def _validate_a_package_named_testlogs(self, copied: bool) -> None:
+        """Outputs where the BEP names them, or copied to a custom root the BEP never names."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             config = self._write_doctor_config(root, ["//pkg/testlogs:target"])
-            top = root.joinpath(*layout)
+            top = root / "bazel-out" / "k8-fastbuild" / "testlogs"
+            reported = top / "pkg" / "testlogs" / "target" / "test.outputs"
+            if copied:
+                top = root / "copy" / "testlogs"
             output = top / "pkg" / "testlogs" / "target" / "test.outputs"
             self._write_bep_root_output(output, "//pkg/testlogs:target")
             bep = root / "bep.json"
-            self._write_bep(bep, [self._bep_test_result("//pkg/testlogs:target", output.as_uri())])
+            self._write_bep(bep, [self._bep_test_result("//pkg/testlogs:target", reported.as_uri())])
             rc, logs = self._run_doctor_main(root, ["--config", str(config), f"--bep-json={bep}",
                                                     "--freshness-source=bep", "--freshness-mode=required"],
                                              {"TESTLOGS_DIR": str(top)})
