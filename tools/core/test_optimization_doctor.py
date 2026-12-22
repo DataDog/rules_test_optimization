@@ -37,6 +37,7 @@ from topt_runtime.bep_execution import (
     BepTestExecution, ambiguous_execution_outputs, missing_test_shards,
     bep_topology_errors, first_bep_completeness_error, resolve_freshness_policy, completed_empty_test_session,
     canonical_output_directory_key, find_test_output_directories, test_result_event_count, exclusively_cached_labels,
+    testlogs_relative_path,
 )
 from topt_runtime.log_levels import enabled, resolve_log_level
 
@@ -1100,12 +1101,8 @@ def _bep_test_output_key(path_value: str, *, artifact_name: str = "") -> str:
         return ""
     normalized = _strip_file_uri(path_value)
     normalized = unquote(normalized).replace("\\", "/")
-    if "/testlogs/" in normalized:
-        normalized = normalized.rsplit("/testlogs/", 1)[-1]
-    elif "/bazel-testlogs/" in normalized:
-        normalized = normalized.rsplit("/bazel-testlogs/", 1)[-1]
-    else:
-        normalized = normalized.lstrip("/")
+    relative = testlogs_relative_path(normalized)
+    normalized = relative if relative != normalized else normalized.lstrip("/")
 
     while normalized.startswith("./"):
         normalized = normalized[2:]

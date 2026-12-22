@@ -38,7 +38,9 @@ versioning.
   not exist on the machine. The doctor finds those outputs without
   `bazel-testlogs` as well. Freshness that is disabled, even when the BEP is
   read to stage artifacts, or a BEP that optional freshness rejects or cannot
-  find, leaves validation and upload on `bazel-testlogs`.
+  find, leaves validation and upload on `bazel-testlogs`. Output keys keep a
+  package named `testlogs`, such as `//pkg/testlogs:target`, in BEP and
+  execution log freshness as in discovery.
 - Every uploaded test event carries `bazel.execution.strategy`, the strategy
   that the BEP reports for the attempt that wrote it, such as `remote` or
   `linux-sandbox`, so results can be split by where they ran. Each attempt of a

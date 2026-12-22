@@ -24,7 +24,8 @@ from types import ModuleType
 from typing import Iterable, Mapping
 
 from topt_runtime.bep_execution import (BepTestExecution, exclusively_cached_labels, missing_test_shards,
-    first_bep_completeness_error, resolve_freshness_policy, test_result_event_count, completed_empty_test_session)
+    first_bep_completeness_error, resolve_freshness_policy, test_result_event_count, completed_empty_test_session,
+    testlogs_relative_path)
 from topt_runtime.runfiles import RunfileResolutionError, RunfilesResolver
 
 from .config import UploaderConfig
@@ -821,8 +822,7 @@ def _stream_execution_log(path: Path) -> Iterable[str]:
 
 def _execution_output_key(raw: str) -> str:
     normalized = raw.replace("\\", "/")
-    if "/testlogs/" in normalized:
-        normalized = normalized.rsplit("/testlogs/", 1)[1]
+    normalized = testlogs_relative_path(normalized)
     if "/test.outputs/" in normalized:
         normalized = normalized.split("/test.outputs/", 1)[0] + "/test.outputs"
     elif not normalized.endswith("/test.outputs"):

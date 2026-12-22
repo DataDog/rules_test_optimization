@@ -2110,6 +2110,29 @@ class TestOptimizationDoctorTests(unittest.TestCase):
             self.assertEqual(0, rc, logs)
             self.assertIn("validated 2 test output", logs)
 
+    def test_a_package_named_testlogs_keeps_its_bep_root_binding(self) -> None:
+        """//pkg/testlogs:target binds its key with the package, so the stale local copy is left out."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = self._write_doctor_config(root, ["//pkg/testlogs:target"])
+            top = root / "bazel-out" / "k8-fastbuild" / "testlogs"
+            transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            fresh = transitioned / "pkg" / "testlogs" / "target" / "test.outputs"
+            self._write_bep_root_output(fresh, "//pkg/testlogs:target")
+            # An earlier run's copy, with a payload selection the config forbids.
+            stale = top / "pkg" / "testlogs" / "target" / "test.outputs"
+            self._write_bep_root_output(stale, "//pkg/testlogs:target")
+            (stale / "bazel_target_metadata.json").write_text(json.dumps(
+                {"bazel.target": "//pkg/testlogs:target", "bazel.go.payload_selection": "full_bundle_no_match"}),
+                encoding="utf-8")
+            bep = root / "bep.json"
+            self._write_bep(bep, [self._bep_test_result("//pkg/testlogs:target", fresh.as_uri())])
+            rc, logs = self._run_doctor_main(root, ["--config", str(config), f"--bep-json={bep}",
+                                                    "--freshness-source=bep", "--freshness-mode=required"],
+                                             {"TESTLOGS_DIR": str(top)})
+            self.assertEqual(0, rc, logs)
+            self.assertIn("validated 1 test output", logs)
+
     def test_a_failed_ddtest_discovery_warns_and_finds_the_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -6342,8 +6365,8 @@ Path(out).mkdir(parents=True)
             "pkg/sharded/shard_2_of_2/test_attempts/attempt_1.outputs/test.outputs": top,
             "pkg/sharded/shard_2_of_2/test.outputs": top,
             "pkg/windows/test.outputs": windows,
-            # Keys are the freshness evaluation's, which reads the last testlogs.
-            "target/test.outputs": top,
+            # The key keeps a package named testlogs, as discovery does.
+            "pkg/testlogs/target/test.outputs": top,
         }, sources.roots_by_key)
         self.assertEqual({
             "pkg/race/test.outputs": "remote",
