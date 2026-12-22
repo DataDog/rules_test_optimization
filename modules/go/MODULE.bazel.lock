@@ -158,7 +158,7 @@
   "moduleExtensions": {
     "//:topt_go_ddtest_extension.bzl%topt_go_ddtest": {
       "general": {
-        "bzlTransitiveDigest": "HXnrRhk7YbWaol2VOi4eL9PlzKK+sWKUdRpfoXTubcc=",
+        "bzlTransitiveDigest": "N/DlHTMOEbTg0iPP3SWa2D5PKYHVCCzheAd1or6Xy64=",
         "usagesDigest": "PoJ3FXSfjicFHX1jzvazPFYzz6Pc5is/OKH5Hk51MdY=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_skylib bazel_skylib+",
@@ -1201,7 +1201,7 @@
     },
     "@@datadog-rules-test-optimization+//tools/core:ddtest_extension.bzl%ddtest": {
       "general": {
-        "bzlTransitiveDigest": "S8hXNULZXtnnpD/SDuAR3UP+ES3KFbSuP5NVipKg15g=",
+        "bzlTransitiveDigest": "CI+KFdE61iqNP/H40Iwdja0jqtqnwMowUzoacWETwjc=",
         "usagesDigest": "d5FbU9DO1bJhyeLaUhSmkuPvSxzvq1eXm2YFXHSZGWY=",
         "recordedInputs": [],
         "generatedRepoSpecs": {

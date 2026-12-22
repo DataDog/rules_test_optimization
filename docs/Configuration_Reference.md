@@ -174,6 +174,15 @@ Notes:
 - `ddtest instrument` writes the SDKs and Mini without the host's Go.
 - The pinned Go backend reports test and telemetry payloads, but not coverage.
   See [ddtest's Bazel guide](https://github.com/DataDog/ddtest/blob/main/ddto/docs/bazel.md#tests).
+- Mini lowers testing's `-test.timeout` to a reserve before Bazel's
+  `TEST_TIMEOUT`, a twentieth of it from 5 to 30 seconds and at most a quarter
+  of it, so a test that times out still writes its results on an executor that
+  kills it at the deadline.
+  `DD_TEST_OPTIMIZATION_TIMEOUT_RESERVE_SECONDS` in the test's environment
+  (`env` or `--test_env`) sets the reserve, and `0` keeps rules_go's timeout.
+  `DD_TEST_OPTIMIZATION_KUBERNETES_POD_TAGS=true` tags events with the pod of a
+  remote executor. See
+  [ddtest's Bazel guide](https://github.com/DataDog/ddtest/blob/main/ddto/docs/bazel.md).
 - Every Go target below an instrumented test, exec tools included, builds with
   an instrumented SDK. Its hooks do nothing in programs that do not link Mini.
 

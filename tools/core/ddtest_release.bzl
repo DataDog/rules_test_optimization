@@ -15,18 +15,18 @@ SDKs. The repository downloads it once, for the host that runs Bazel.
 # records the runtime's SemVer version, with v0.0.0- before a pre-release's
 # name.
 DDTEST_RELEASE = struct(
-    tag = "pre-release-9e37179",
-    runtime_version = "v0.0.0-pre-release-9e37179",
+    tag = "pre-release-4120632",
+    runtime_version = "v0.0.0-pre-release-4120632",
     contract = "1",
     sdk_name = "ddto",
     url = "https://github.com/DataDog/ddtest/releases/download/{tag}/{asset}",
     sha256 = {
-        "darwin_amd64": "ad963945cded5d8459ca70a03a50b07acdf62cf8ee42cdb25036a18652b34d50",
-        "darwin_arm64": "eb5ad0fb7c0874b5e22dedb0b8107adad5f40f3b8cc3c702711ab4bd5ec440b9",
-        "linux_amd64": "a20bce90ff05570acbc29eaf6223c28e0d4cf2dc6c3f687c4a6bc6db81442674",
-        "linux_arm64": "c874baaaf2f95b13925f90fb36a0a83fd4cc4c313c077644aa921e268afd22a3",
-        "windows_amd64": "d61e1cab32798d59cad644c523ba42464a6ff279774b58927cbaa5faf93a6d0c",
-        "windows_arm64": "433cc5c8dbae5265963fc1a6ebb9924d80f75850f21d9d8a49d5129da4bcc2e2",
+        "darwin_amd64": "54dda7929aa8d4c3a8e682dfbee1c220a08f02a5f802c1b02c52199fd84f509a",
+        "darwin_arm64": "16a7e5e72ce2ccfb4a2b5d21098742997e82ed5e3ed879a2b25eb3f1cf586550",
+        "linux_amd64": "e9dd0b831be560d5be2bfe7c9179dcf7f7fe028332316d1bd6cf54de71334bf5",
+        "linux_arm64": "7b07f82a91bac6a77e8343a5dc62ccc5dafef094447be0dcd482161a81813730",
+        "windows_amd64": "fe27f18c78e7fa883cd6f7432271d85a1fcb52d5647c5e4761de7ec32847cacc",
+        "windows_arm64": "8ae88cba4ee0e93561cd406cdb332085fae9225d4ebc6cdd30695b7ec7cda915",
     },
 )
 
