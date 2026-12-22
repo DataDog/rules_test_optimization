@@ -15,8 +15,34 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `dd_topt_go_test` accepts `package_importpath`, the import path of the
+  package under test for a test that sets neither `importpath` nor `embed`. It
+  selects that package's payloads, and the macro sets
+  `DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS` so that Mini reports the test's
+  label-derived packages under it.
+
 ### Changed
 
+- Pins ddtest `pre-release-4120632`, whose Mini leaves room before Bazel's
+  deadline for EFD retries, sends span events without test hierarchy IDs,
+  gives suites and modules a `test.status`, names Bazel sessions after their
+  target and shard, reports a label-derived test package under
+  `DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS`, and warns, as the doctor now does,
+  on an output without test payloads (DataDog/ddtest#390, DataDog/ddtest#406).
+  Its Mini also lowers testing's `-test.timeout` to a reserve before
+  `TEST_TIMEOUT`, so a Go test that times out keeps its results even on an
+  executor that kills it at the deadline
+  (`DD_TEST_OPTIMIZATION_TIMEOUT_RESERVE_SECONDS`, `0` keeps rules_go's
+  timeout), and reports promoted Testify methods, helper-declared subtests,
+  generated test files and cgo packages under their source files, so their
+  code owners match. `DD_TEST_OPTIMIZATION_KUBERNETES_POD_TAGS=true` tags
+  events with the pod of a remote executor (DataDog/ddtest#433). Its
+  post-process and doctor take outputs from the BEP's testlogs roots and tag
+  `bazel.execution.strategy`, as the Python uploader and doctor do
+  (DataDog/ddtest#434), and accept failed shards without test results under a
+  required BEP (DataDog/ddtest#419).
 - Go module groups get their own `settings.json`. It leaves out `di_enabled`
   and turns off test skipping and impacted tests, which Mini ignores or
   disables in Bazel, and keeps the attempt-to-fix retry count only for a
@@ -24,6 +50,13 @@ versioning.
   module's tests do not read no longer invalidates their Bazel cache. The
   selector exposes the group's settings at the canonical
   `cache/http/settings.json` path, which it now derives from the manifest.
+- The doctor warns, instead of failing, on a selected output without test
+  payloads, which a test process that died or ran no test leaves: `missing
+  test payloads under <output>; its test process wrote no Test Optimization
+  results`. It still fails when no selected output has any JSON payload.
+- The sync writes its per-module files without copying the whole service
+  payload for each module and without a `mkdir` (PowerShell on Windows)
+  process per file. The generated files are unchanged.
 
 ### Fixed
 
@@ -49,17 +82,22 @@ versioning.
   target as well as the hidden one. Since Bazel 9 the test action runs in the
   `test` exec group, which ignores `exec_compatible_with`, so the `.topt`
   target lost the caller's execution constraints.
+- The Go companion escapes a label-derived import path as Go does, every byte
+  that is a control character, a space, non-ASCII, `%` or `"`, so a test whose
+  target name has such a character selects its module's payloads and gets its
+  `DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS`.
 - The sync requests known tests in pages, as dd-trace-go does, and merges
   them into the same unpaginated `known_tests.json`. One request for a
   service with about 90,000 tests failed with HTTP `413`. A next page without
   a new cursor, or more than 1,000 pages, fails the sync instead of looping.
   Telemetry counts each page as a known-tests request.
-
-### Changed
-
-- The sync writes its per-module files without copying the whole service
-  payload for each module and without a `mkdir` (PowerShell on Windows)
-  process per file. The generated files are unchanged.
+- Under a required BEP, a shard that Bazel reports as failed or aborted may end
+  without test results, as a test process that dies leaves it: the doctor
+  warns `failed shard produced no test-result evidence`, counts the target as
+  fresh, and the uploader accepts the shard. A passed shard without results
+  still fails. A payload-less output's sidecar still goes through the metadata
+  checks, and without a sidecar it matches its target only when metadata is
+  optional.
 
 ## [2.1.0-rc.3]
 

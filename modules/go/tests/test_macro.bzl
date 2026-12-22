@@ -288,6 +288,21 @@ def go_macro_static_catalog_no_match_target(name, tags = None):
         tags = tags,
     )
 
+def go_macro_package_importpath_target(name, tags = None, embed = None):
+    """Target that names its package under test instead of embedding it."""
+    dd_topt_go_test(
+        name = name,
+        topt_data = _local_static_topt_data(
+            repo_name = "test_optimization_data_static_module",
+            service_name = "static-module-service",
+            runtime_module_path = "github.com/DataDog/dd-source",
+        ),
+        go_test_rule = _go_test_capture_rule,
+        package_importpath = "example.com/embed/pkg",
+        embed = embed,
+        tags = tags,
+    )
+
 def go_macro_static_explicit_miss_target(name, tags = None):
     """Target under test for strict explicit selection against a static catalog."""
     topt_go_payloads_selector(
@@ -556,6 +571,19 @@ def go_macro_stage_sources_target(name, tags = None):
         tags = tags,
     )
 
+def go_macro_stage_sources_positional_target(name, tags = None):
+    """Target under test for the macro's original positional parameters."""
+    dd_topt_go_test(
+        name,
+        _single_service_topt_data(),
+        _go_test_capture_rule,
+        None,
+        None,
+        True,
+        srcs = [":test_selection_utils.bzl"],
+        tags = tags,
+    )
+
 def go_macro_stage_sources_rundir_target(name, tags = None):
     """Target under test for source staging with an explicit custom rundir."""
     dd_topt_go_test(
@@ -800,6 +828,30 @@ def _go_macro_static_module_payloads_test_impl(ctx):
     asserts.false(env, _has_file_path_fragment(files, "/cache/http/known_tests.json"))
     return analysistest.end(env)
 
+def _go_macro_package_importpath_metadata_test_impl(ctx):
+    """Assert a named package under test selects its module's payloads."""
+    env = analysistest.begin(ctx)
+    metadata = analysistest.target_under_test(env)[ToptGoBazelMetadataInfo].metadata
+    asserts.equals(env, "module", metadata["bazel.go.payload_selection"])
+    asserts.equals(env, "example.com/embed/pkg", metadata["bazel.go.importpath"])
+    return analysistest.end(env)
+
+def _go_macro_package_importpath_alias_test_impl(ctx):
+    """Assert Mini reports the label-derived package under the named one."""
+    env = analysistest.begin(ctx)
+    alias = analysistest.target_under_test(env)[ToptGoMacroCaptureInfo].env.get("DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS", "")
+    source, _, target = alias.partition("=")
+    asserts.true(env, source.endswith("go_macro_package_importpath_target__raw_go_test"), "alias %r" % alias)
+    asserts.equals(env, "example.com/embed/pkg", target)
+    return analysistest.end(env)
+
+def _go_macro_package_importpath_with_embed_test_impl(ctx):
+    """Assert an embedded library's import path wins and sets no alias."""
+    env = analysistest.begin(ctx)
+    captured = analysistest.target_under_test(env)[ToptGoMacroCaptureInfo]
+    asserts.false(env, "DD_TEST_OPTIMIZATION_GO_MODULE_ALIAS" in captured.env, "env %s" % captured.env)
+    return analysistest.end(env)
+
 def _go_macro_static_catalog_no_match_metadata_test_impl(ctx):
     """Assert an inferred miss in a populated static catalog uses the full bundle."""
     env = analysistest.begin(ctx)
@@ -906,6 +958,15 @@ def _go_macro_stage_sources_wiring_test_impl(ctx):
     asserts.true(env, _has_label_suffix(captured.data_labels, ":go_macro_stage_sources_target_topt_payloads"))
     asserts.true(env, _has_label_suffix(captured.data_labels, ":go_macro_stage_sources_target_topt_bazel_metadata"))
     asserts.true(env, _has_label_suffix(captured.data_labels, ":.testoptimization/manifest.txt"))
+    asserts.equals(env, ".", captured.rundir)
+    return analysistest.end(env)
+
+def _go_macro_stage_sources_positional_wiring_test_impl(ctx):
+    """Assert the sixth positional argument still binds to stage_sources."""
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+    captured = target[ToptGoMacroCaptureInfo]
+    asserts.true(env, _has_label_suffix(captured.data_labels, ":test_selection_utils.bzl"))
     asserts.equals(env, ".", captured.rundir)
     return analysistest.end(env)
 
@@ -1253,6 +1314,9 @@ go_macro_ci_visibility_opt_out_wiring_test = analysistest.make(
 go_macro_stage_sources_wiring_test = analysistest.make(
     _go_macro_stage_sources_wiring_test_impl,
 )
+go_macro_stage_sources_positional_wiring_test = analysistest.make(
+    _go_macro_stage_sources_positional_wiring_test_impl,
+)
 go_macro_stage_sources_rundir_wiring_test = analysistest.make(
     _go_macro_stage_sources_rundir_wiring_test_impl,
 )
@@ -1320,6 +1384,9 @@ go_macro_static_wiring_test = analysistest.make(
 go_macro_static_fallback_metadata_test = analysistest.make(
     _go_macro_static_fallback_metadata_test_impl,
 )
+go_macro_package_importpath_metadata_test = analysistest.make(_go_macro_package_importpath_metadata_test_impl)
+go_macro_package_importpath_alias_test = analysistest.make(_go_macro_package_importpath_alias_test_impl)
+go_macro_package_importpath_with_embed_test = analysistest.make(_go_macro_package_importpath_with_embed_test_impl)
 go_macro_static_module_metadata_test = analysistest.make(
     _go_macro_static_module_metadata_test_impl,
 )

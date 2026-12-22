@@ -1957,6 +1957,75 @@ class TestOptimizationDoctorTests(unittest.TestCase):
             self.assertIn("validated 1 test output", stdout.getvalue() + stderr.getvalue())
             self.assertNotIn("warning", stderr.getvalue())
 
+    def _strict_doctor_run(self, statuses: dict[str, str], *, expected: bool = True, selection: str = "module",
+                           sidecars: bool = True, require_metadata: bool = True) -> tuple[int, str]:
+        """Run the doctor under a required BEP; only //pkg:a wrote test payloads.
+
+        The other targets' sidecars declare selection, or are left out without
+        sidecars, which also leaves their test.outputs empty.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = self._write_doctor_config(root, [f"//pkg:{name}" for name in statuses] if expected else [])
+            if not require_metadata:
+                document = json.loads(config.read_text(encoding="utf-8"))
+                document["require_bazel_metadata"] = False
+                config.write_text(json.dumps(document), encoding="utf-8")
+            events = []
+            for name, status in statuses.items():
+                output = root / "pkg" / name / "test.outputs"
+                output.mkdir(parents=True)
+                if name == "a":
+                    (output / "payloads" / "tests").mkdir(parents=True)
+                    (output / "payloads" / "tests" / "span_events_1.json").write_text(
+                        '{"events":[{"type":"test","content":{}}]}', encoding="utf-8")
+                if name == "a" or sidecars:
+                    (output / "bazel_target_metadata.json").write_text(json.dumps(
+                        {"bazel.target": f"//pkg:{name}", "bazel.go.payload_selection": "module" if name == "a" else selection}),
+                        encoding="utf-8")
+                event = self._bep_test_result(
+                    f"//pkg:{name}", f"file:///execroot/main/bazel-out/k8-fastbuild/testlogs/pkg/{name}/test.outputs")
+                event["testResult"]["status"] = status
+                events.append(event)
+            bep = root / "bep.json"
+            self._write_bep(bep, events)
+            stderr = io.StringIO()
+            with mock.patch.dict(os.environ, {"BUILD_WORKSPACE_DIRECTORY": str(root), "TESTLOGS_DIR": str(root)}), \
+                    contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    rc = self.mod.main(["--config", str(config), f"--bep-json={bep}",
+                                        "--freshness-source=bep", "--freshness-mode=required"])
+                except SystemExit as exit_:
+                    rc = exit_.code
+            return rc, stderr.getvalue()
+
+    def test_strict_freshness_warns_on_a_failed_shard_without_payloads(self) -> None:
+        # A test that times out writes no payloads; that is its outcome, so
+        # under a required BEP, as without one, the doctor warns.
+        rc, stderr = self._strict_doctor_run({"a": "PASSED", "b": "TIMEOUT"})
+        self.assertEqual(0, rc, stderr)
+        self.assertIn("warning: failed shard produced no test-result evidence: //pkg:b configuration=", stderr)
+        self.assertIn("; its test process wrote no Test Optimization results", stderr)
+
+    def test_strict_freshness_fails_a_passed_shard_without_payloads(self) -> None:
+        rc, stderr = self._strict_doctor_run({"a": "PASSED", "b": "PASSED"})
+        self.assertEqual(1, rc, stderr)
+        self.assertIn("fresh shard produced no test-result evidence: //pkg:b configuration=", stderr)
+
+    def test_strict_freshness_checks_the_sidecar_of_a_failed_shard_without_payloads(self) -> None:
+        """A payload-less output's sidecar goes through the metadata checks, with and without expected targets."""
+        for expected in (True, False):
+            with self.subTest(expected=expected):
+                rc, stderr = self._strict_doctor_run({"a": "PASSED", "b": "TIMEOUT"}, expected=expected,
+                                                     selection="full_bundle_no_match")
+                self.assertEqual(1, rc, stderr)
+                self.assertIn("bazel.go.payload_selection='full_bundle_no_match'", stderr)
+
+    def test_strict_freshness_warns_on_an_empty_failed_shard_with_optional_metadata(self) -> None:
+        rc, stderr = self._strict_doctor_run({"a": "PASSED", "b": "TIMEOUT"}, sidecars=False, require_metadata=False)
+        self.assertEqual(0, rc, stderr)
+        self.assertIn("warning: failed shard produced no test-result evidence: //pkg:b configuration=", stderr)
+
     def _expected_targets_fixture(self, root: Path, labels: list[str]) -> Path:
         """A doctor config with ddtest that expects labels, each with one output."""
         config = self._write_doctor_config(root, labels)

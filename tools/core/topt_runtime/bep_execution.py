@@ -157,42 +157,65 @@ def first_bep_completeness_error(errors: Iterable[tuple[str, str]], labels: Iter
     return next((message for label, message in errors if not label or label in selected), None)
 
 
-def missing_test_shards(
+# Bazel's TestStatus enum: an explicitly failed or aborted attempt. Only such an
+# attempt may be satisfied by a later populated retry, and only such an attempt
+# may end without test results: a test process that dies or never runs a test
+# writes none, and Bazel already reports that failure. A passed or unknown
+# empty result is not evidence, and an earlier payload cannot mask a later lost
+# attempt.
+# https://github.com/bazelbuild/bazel/blob/8.8.2/src/main/java/com/google/devtools/build/lib/buildeventstream/proto/build_event_stream.proto
+FAILED_TEST_STATUSES = frozenset({"TIMEOUT", "FAILED", "INCOMPLETE", "REMOTE_FAILURE", "FAILED_TO_BUILD", "TOOL_HALTED_BEFORE_TESTING"})
+
+
+def classify_test_shards(
     executions: Iterable[BepTestExecution],
     proven_outputs: set[tuple[str, str]],
     selected_labels: set[str],
     empty_outputs: set[tuple[str, str]] | None = None,
-) -> list[tuple]:
-    """A fresh attempt can satisfy only its own invocation/configuration/run/shard.
+) -> tuple[list[tuple], list[tuple]]:
+    """Return the unproven fresh shards: (missing, failed without results).
 
+    A fresh attempt can satisfy only its own invocation/configuration/run/shard.
     A later populated retry can satisfy an earlier empty failed attempt of that
     same shard. Cached attempts never conceal fresh ones. Empty shards need
-    separate positive completion evidence; missing data is not sufficient.
+    separate positive completion evidence; missing data is not sufficient. A
+    failed attempt without evidence is not missing data but the test's outcome:
+    callers warn about it.
     """
     empty_outputs = empty_outputs or set()
     shards: dict[tuple, list[BepTestExecution]] = {}
     for execution in executions:
         if execution.identity[1] in selected_labels:
             shards.setdefault(execution.identity[:-1], []).append(execution)
-    # Bazel's TestStatus enum: only an explicit failed/aborted attempt may be
-    # satisfied by a later populated retry. A passed or unknown empty result
-    # is not evidence, and an earlier payload cannot mask a later lost attempt.
-    # https://github.com/bazelbuild/bazel/blob/8.8.2/src/main/java/com/google/devtools/build/lib/buildeventstream/proto/build_event_stream.proto
-    retryable_statuses = {"TIMEOUT", "FAILED", "INCOMPLETE", "REMOTE_FAILURE", "FAILED_TO_BUILD", "TOOL_HALTED_BEFORE_TESTING"}
-    missing = []
+    missing, failed = [], []
     for identity, attempts in sorted(shards.items()):
         fresh = [attempt for attempt in attempts if not attempt.cached]
         proven_attempts = {attempt.identity[-1] for attempt in fresh
                            if any((identity[1], key) in proven_outputs or (attempt.status == "PASSED" and (identity[1], key) in empty_outputs) for key in attempt.output_keys)}
+        without_results = False
         for attempt in fresh:
             number = attempt.identity[-1]
             if number in proven_attempts:
                 continue
-            if attempt.status in retryable_statuses and any(later > number for later in proven_attempts):
+            if attempt.status in FAILED_TEST_STATUSES:
+                without_results = without_results or not any(later > number for later in proven_attempts)
                 continue
             missing.append(identity)
             break
-    return missing
+        else:
+            if without_results:
+                failed.append(identity)
+    return missing, failed
+
+
+def missing_test_shards(
+    executions: Iterable[BepTestExecution],
+    proven_outputs: set[tuple[str, str]],
+    selected_labels: set[str],
+    empty_outputs: set[tuple[str, str]] | None = None,
+) -> list[tuple]:
+    """Fresh shards that lack test results their attempts' statuses require."""
+    return classify_test_shards(executions, proven_outputs, selected_labels, empty_outputs)[0]
 
 
 def ambiguous_execution_outputs(executions: Iterable[BepTestExecution]) -> frozenset[str]:
