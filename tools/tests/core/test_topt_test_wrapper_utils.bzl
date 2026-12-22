@@ -43,7 +43,10 @@ _PAYLOAD_ROOT_SYMLINK = "test_optimization_data/.testoptimization/cache/http/kno
 def _payload_root_symlink_impl(ctx):
     marker = ctx.actions.declare_file(ctx.label.name + ".json")
     ctx.actions.write(marker, "{}\n")
-    runfiles = ctx.runfiles(root_symlinks = {_PAYLOAD_ROOT_SYMLINK: marker})
+    path = _PAYLOAD_ROOT_SYMLINK
+    if ctx.attr.package_path:
+        path = "%s/%s/%s" % (ctx.workspace_name, ctx.label.package, ctx.attr.package_path)
+    runfiles = ctx.runfiles(root_symlinks = {path: marker})
     for dep in ctx.attr.data:
         runfiles = runfiles.merge(dep[DefaultInfo].default_runfiles)
     if not ctx.attr.executable:
@@ -54,14 +57,21 @@ def _payload_root_symlink_impl(ctx):
 
 _payload_root_symlink = rule(
     implementation = _payload_root_symlink_impl,
-    attrs = {"data": attr.label_list(), "executable": attr.bool()},
+    attrs = {"data": attr.label_list(), "executable": attr.bool(), "package_path": attr.string()},
 )
 
 _payload_root_symlink_executable = rule(
     implementation = _payload_root_symlink_impl,
-    attrs = {"data": attr.label_list(), "executable": attr.bool(default = True)},
+    attrs = {"data": attr.label_list(), "executable": attr.bool(default = True), "package_path": attr.string()},
     executable = True,
 )
+
+def _full_payload_impl(ctx):
+    full = ctx.actions.declare_file(ctx.label.name + "/known_tests.json")
+    ctx.actions.write(full, "{}\n")
+    return [DefaultInfo(files = depset([full]), runfiles = ctx.runfiles(files = [full]))]
+
+_full_payload = rule(implementation = _full_payload_impl)
 
 def _wrapper_keeps_own_payloads_test_impl(ctx):
     env = analysistest.begin(ctx)
@@ -95,5 +105,34 @@ def wrapper_keeps_own_payloads_targets():
         actual = ":wrapper_keeps_own_payloads_raw",
         metadata = ":wrapper_keeps_own_payloads_own",
         payloads = [":wrapper_keeps_own_payloads_own"],
+        tags = ["manual"],
+    )
+
+_FULL_PAYLOAD = "wrapper_keeps_full_payloads_own/known_tests.json"
+
+def _wrapper_keeps_full_payloads_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+    runfiles = target[DefaultInfo].default_runfiles
+    path = "%s/%s/%s" % (ctx.workspace_name, ctx.label.package, _FULL_PAYLOAD)
+    asserts.equals(env, [], [e.target_file.basename for e in runfiles.root_symlinks.to_list() if e.path == path])
+    asserts.equals(env, [ctx.label.package + "/" + _FULL_PAYLOAD], [f.short_path for f in runfiles.files.to_list() if f.short_path.endswith(_FULL_PAYLOAD)])
+    return analysistest.end(env)
+
+wrapper_keeps_full_payloads_test = analysistest.make(_wrapper_keeps_full_payloads_test_impl)
+
+def wrapper_keeps_full_payloads_targets():
+    """Define a wrapper with full payloads whose raw test inherits a root symlink over them."""
+    _payload_root_symlink_executable(
+        name = "wrapper_keeps_full_payloads_raw",
+        package_path = _FULL_PAYLOAD,
+        tags = ["manual"],
+    )
+    _full_payload(name = "wrapper_keeps_full_payloads_own", tags = ["manual"])
+    topt_test_wrapper(
+        name = "wrapper_keeps_full_payloads_target",
+        actual = ":wrapper_keeps_full_payloads_raw",
+        metadata = ":wrapper_keeps_own_payloads_own",
+        payloads = [":wrapper_keeps_full_payloads_own"],
         tags = ["manual"],
     )

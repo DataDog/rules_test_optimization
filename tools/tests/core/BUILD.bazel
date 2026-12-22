@@ -251,6 +251,8 @@ load(
 load(
     "//tools/tests/core:test_topt_test_wrapper_utils.bzl",
     "windows_wrapper_uses_runfiles_resolution_test",
+    "wrapper_keeps_full_payloads_targets",
+    "wrapper_keeps_full_payloads_test",
     "wrapper_keeps_own_payloads_targets",
     "wrapper_keeps_own_payloads_test",
 )
@@ -1877,6 +1879,13 @@ windows_wrapper_uses_runfiles_resolution_test(
     timeout = "short",
 )
 
+wrapper_keeps_full_payloads_targets()
+
+wrapper_keeps_full_payloads_test(
+    name = "wrapper_keeps_full_payloads_test",
+    target_under_test = ":wrapper_keeps_full_payloads_target",
+)
+
 wrapper_keeps_own_payloads_targets()
 
 wrapper_keeps_own_payloads_test(
@@ -2069,6 +2078,7 @@ test_suite(
         ":validate_service_name_too_long_failure_test",
         ":validate_service_name_whitespace_failure_test",
         ":windows_wrapper_uses_runfiles_resolution_test",
+        ":wrapper_keeps_full_payloads_test",
         ":wrapper_keeps_own_payloads_test",
     ],
 )

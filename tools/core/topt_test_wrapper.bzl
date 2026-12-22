@@ -286,6 +286,12 @@ def _topt_test_wrapper_impl(ctx):
     # Bazel would keep over the test's own as they come later. Drop them.
     payload_runfiles = ctx.runfiles().merge_all([p[DefaultInfo].default_runfiles for p in ctx.attr.payloads])
     own_payloads = {e.path: e.target_file for e in payload_runfiles.root_symlinks.to_list()}
+
+    # Full payloads, which a test without per-module data selects, are ordinary files already at
+    # their canonical paths; an inherited root symlink would replace them just the same.
+    for f in payload_runfiles.files.to_list():
+        path = f.short_path[3:] if f.short_path.startswith("../") else ctx.workspace_name + "/" + f.short_path
+        own_payloads.setdefault(path, f)
     inherited_root_symlinks = dep_runfiles.root_symlinks.to_list() if own_payloads else []
     if [e for e in inherited_root_symlinks if e.path in own_payloads and e.target_file != own_payloads[e.path]]:
         # ctx.runfiles() cannot set empty_filenames (e.g., a Python helper's generated
