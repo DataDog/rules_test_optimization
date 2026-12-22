@@ -37,12 +37,27 @@ class BepExecutionTests(unittest.TestCase):
             ("/out/bazel-out/k8-fastbuild/testlogs/pkg/testlogs/target/test.outputs", "pkg/testlogs/target/test.outputs"),
             ("bazel-out/k8-fastbuild-ST-1a2b/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
             ("/ws/bazel-testlogs/pkg/testlogs/target/test.log", "pkg/testlogs/target/test.log"),
+            # The physical bazel-out root wins over a bazel-testlogs ancestor.
+            ("/data/bazel-testlogs/ws/bazel-out/k8-fastbuild-ST-1a2b/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
             # Other layouts keep the part after their last testlogs component.
             ("/elsewhere/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
+            ("C:/elsewhere/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
+            ("x/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
             ("pkg/a/test.outputs", "pkg/a/test.outputs"),
         ):
             with self.subTest(path=path):
                 self.assertEqual(want, testlogs_relative_path(path))
+
+    def test_a_root_relative_output_key_keeps_every_component(self) -> None:
+        doctor = _load_module("doctor_root_relative_key", "tools/core/test_optimization_doctor.py")
+        for path, want in (
+            ("pkg/testlogs/target/test.outputs", "pkg/testlogs/target/test.outputs"),
+            ("pkg\\testlogs\\target\\test.outputs", "pkg/testlogs/target/test.outputs"),
+            ("./pkg/testlogs/target/test.log", "pkg/testlogs/target/test.outputs"),
+            ("pkg/a/test.outputs/payloads/tests/x.json", "pkg/a/test.outputs"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(want, doctor._bep_test_output_key(path, root_relative=True))
 
     def test_named_target_log_references_keep_each_shards_output_root(self):
         from test_python_tools import TestOptimizationDoctorTests

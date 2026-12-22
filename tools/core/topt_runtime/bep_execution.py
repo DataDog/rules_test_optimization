@@ -227,20 +227,23 @@ def is_retry_output_directory(parent: str, name: str) -> bool:
     return parent == "test_attempts" and _RETRY_OUTPUT_DIRECTORY.fullmatch(name) is not None
 
 
-_TESTLOGS_ROOT_PREFIX = re.compile(r"(?:^|/)(?:bazel-out/[^/]+/testlogs|bazel-testlogs)/")
+_BAZEL_OUT_TESTLOGS_PREFIX = re.compile(r"(?:^|/)bazel-out/[^/]+/testlogs/")
+_BAZEL_TESTLOGS_PREFIX = re.compile(r"(?:^|/)bazel-testlogs/")
 
 
 def testlogs_relative_path(normalized: str) -> str:
     """The part of a forward-slash path under its testlogs root.
 
-    The root is the first bazel-out/<configuration>/testlogs or bazel-testlogs
-    directory, so that a package named testlogs stays part of the result;
-    other paths fall back to the part after their last testlogs component.
-    A path without one is returned unchanged.
+    The root is the first bazel-out/<configuration>/testlogs directory, the
+    physical one discovery scans, or else the first bazel-testlogs directory,
+    so that a package named testlogs stays part of the result. Other paths
+    fall back to the part after their last testlogs component. A path without
+    one is returned unchanged.
     """
-    match = _TESTLOGS_ROOT_PREFIX.search(normalized)
-    if match:
-        return normalized[match.end():]
+    for prefix in (_BAZEL_OUT_TESTLOGS_PREFIX, _BAZEL_TESTLOGS_PREFIX):
+        match = prefix.search(normalized)
+        if match:
+            return normalized[match.end():]
     if "/testlogs/" in normalized:
         return normalized.rsplit("/testlogs/", 1)[1]
     return normalized

@@ -1095,14 +1095,22 @@ def _local_artifact_path_from_reference(value: str) -> Path:
     return Path(raw)
 
 
-def _bep_test_output_key(path_value: str, *, artifact_name: str = "") -> str:
-    """Normalize a BEP output reference to a bazel-testlogs-relative test.outputs key."""
+def _bep_test_output_key(path_value: str, *, artifact_name: str = "", root_relative: bool = False) -> str:
+    """Normalize a BEP output reference to a bazel-testlogs-relative test.outputs key.
+
+    With root_relative, path_value is a local path already relative to its
+    testlogs root, so no testlogs component is stripped: a package named
+    testlogs keeps its place in the key.
+    """
     if not path_value:
         return ""
-    normalized = _strip_file_uri(path_value)
-    normalized = unquote(normalized).replace("\\", "/")
-    relative = testlogs_relative_path(normalized)
-    normalized = relative if relative != normalized else normalized.lstrip("/")
+    if root_relative:
+        normalized = path_value.replace("\\", "/").lstrip("/")
+    else:
+        normalized = _strip_file_uri(path_value)
+        normalized = unquote(normalized).replace("\\", "/")
+        relative = testlogs_relative_path(normalized)
+        normalized = relative if relative != normalized else normalized.lstrip("/")
 
     while normalized.startswith("./"):
         normalized = normalized[2:]
@@ -2300,13 +2308,13 @@ def _compute_local_test_output_key(output_dir: Path, testlogs_dir: Path | None) 
         # Most outputs extend the root's string; relative_to decides otherwise.
         text, prefix = str(resolved), str(root) + os.sep
         if text.startswith(prefix) and len(text) > len(prefix):
-            return _bep_test_output_key(text[len(prefix):])
+            return _bep_test_output_key(text[len(prefix):], root_relative=True)
         try:
             relative = resolved.relative_to(root)
         except ValueError:
             pass
         else:
-            return _bep_test_output_key(str(relative))
+            return _bep_test_output_key(str(relative), root_relative=True)
     return _bep_test_output_key(str(output_dir))
 
 

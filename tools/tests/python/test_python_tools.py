@@ -2133,6 +2133,22 @@ class TestOptimizationDoctorTests(unittest.TestCase):
             self.assertEqual(0, rc, logs)
             self.assertIn("validated 1 test output", logs)
 
+    def test_a_package_named_testlogs_under_bazel_testlogs_has_fresh_evidence(self) -> None:
+        """//pkg/testlogs:target under the local testlogs root keeps its package in the evidence key."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = self._write_doctor_config(root, ["//pkg/testlogs:target"])
+            top = root / "bazel-out" / "k8-fastbuild" / "testlogs"
+            output = top / "pkg" / "testlogs" / "target" / "test.outputs"
+            self._write_bep_root_output(output, "//pkg/testlogs:target")
+            bep = root / "bep.json"
+            self._write_bep(bep, [self._bep_test_result("//pkg/testlogs:target", output.as_uri())])
+            rc, logs = self._run_doctor_main(root, ["--config", str(config), f"--bep-json={bep}",
+                                                    "--freshness-source=bep", "--freshness-mode=required"],
+                                             {"TESTLOGS_DIR": str(top)})
+            self.assertEqual(0, rc, logs)
+            self.assertIn("validated 1 test output", logs)
+
     def test_a_failed_ddtest_discovery_warns_and_finds_the_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
