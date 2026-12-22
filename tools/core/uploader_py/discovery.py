@@ -310,6 +310,7 @@ def bind_output_roots(
     results: Iterable[DiscoveryResult],
     output_roots: Mapping[str, Path],
     *,
+    local_root: Path | None,
     max_depth: int = 0,
     staged_output_keys: Iterable[str] = (),
 ) -> DiscoveryResult:
@@ -317,7 +318,9 @@ def bind_output_roots(
 
     Whole-root discovery keeps the first directory for a key, so a stale copy in
     another configuration's testlogs could replace the fresh output BEP reported.
-    Each result must come from one root discovered without staged_output_keys.
+    An unbound key comes only from local_root or a staged root: a root added for
+    other tests holds only stale copies of it. Each result must come from one
+    root discovered without staged_output_keys.
     """
     selected_for_staging = frozenset(key.replace("\\", "/").lstrip("/") for key in staged_output_keys if key)
     per_root_warnings = {"selected_staged_output_missing", "max_depth_may_be_too_shallow"}
@@ -342,7 +345,8 @@ def bind_output_roots(
             accepted = [candidate for candidate in candidates[output_key]
                         if candidate[0].scan_root == output_roots[output_key]]
         else:
-            accepted = candidates[output_key]
+            accepted = [candidate for candidate in candidates[output_key]
+                        if candidate[0].staged or candidate[0].scan_root == local_root]
         if accepted:
             outputs.append(accepted[0][0])
             tasks.extend(accepted[0][1])

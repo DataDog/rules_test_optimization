@@ -347,13 +347,17 @@ class DiscoveryTests(unittest.TestCase):
             _payload(transitioned / "pkg" / "race" / "test.outputs", "tests", "fresh.json")
             _payload(transitioned / "pkg" / "other" / "test.outputs", "tests", "other.json")
 
+            # An unbound output of the top-level root stays; the transitioned
+            # root contributes only what the BEP binds to it.
+            _payload(top / "pkg" / "local" / "test.outputs", "tests", "local.json")
             merged = bind_output_roots(
                 [discover_file_tasks((ScanRoot(root),)) for root in (top, transitioned)],
                 {"pkg/race/test.outputs": transitioned, "pkg/plain/test.outputs": top},
+                local_root=top,
             )
 
             self.assertEqual(
-                ["pkg/other/test.outputs/payloads/tests/other.json",
+                ["pkg/local/test.outputs/payloads/tests/local.json",
                  "pkg/plain/test.outputs/payloads/tests/plain.json",
                  "pkg/race/test.outputs/payloads/tests/fresh.json"],
                 [task.display_path for task in merged.tasks],
@@ -361,6 +365,33 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(["file-000001", "file-000002", "file-000003"], [task.task_id for task in merged.tasks])
             self.assertEqual(transitioned / "pkg" / "race" / "test.outputs", merged.tasks[2].test_outputs_dir)
             self.assertEqual(3, merged.counts()[PayloadType.TEST])
+
+    def test_an_unbound_key_never_comes_from_a_root_added_for_other_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_root:
+            base = Path(raw_root).resolve()
+            top = base / "bazel-testlogs"
+            transitioned = base / "bazel-out" / "k8-fastbuild-ST-1234" / "testlogs"
+            staged = base / "staged"
+            top.mkdir()
+            _payload(transitioned / "pkg" / "race" / "test.outputs", "tests", "fresh.json")
+            # An earlier run's output, which the BEP does not report, and an
+            # output whose BEP root is missing: neither has a copy under top.
+            _payload(transitioned / "pkg" / "old" / "test.outputs", "tests", "old.json")
+            _payload(transitioned / "pkg" / "missing_root" / "test.outputs", "tests", "stale.json")
+            _payload(staged / "pkg" / "staged" / "test.outputs", "tests", "staged.json")
+
+            merged = bind_output_roots(
+                [discover_file_tasks((ScanRoot(top),)), discover_file_tasks((ScanRoot(transitioned),)),
+                 discover_file_tasks((ScanRoot(staged, staged=True),))],
+                {"pkg/race/test.outputs": transitioned},
+                local_root=top,
+            )
+
+            self.assertEqual(
+                ["pkg/race/test.outputs/payloads/tests/fresh.json",
+                 "pkg/staged/test.outputs/payloads/tests/staged.json"],
+                [task.display_path for task in merged.tasks],
+            )
 
     def test_bound_discovery_reports_a_missing_staged_output_once(self) -> None:
         with tempfile.TemporaryDirectory() as raw_root:
@@ -372,6 +403,7 @@ class DiscoveryTests(unittest.TestCase):
             merged = bind_output_roots(
                 [discover_file_tasks((ScanRoot(root),)) for root in (top, other)],
                 {"pkg/b/test.outputs": other},
+                local_root=top,
                 staged_output_keys=("pkg/a/test.outputs",),
             )
 

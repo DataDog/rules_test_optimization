@@ -1389,6 +1389,7 @@ class ApplicationTests(unittest.TestCase):
                     staged_roots=prepared.staged_roots,
                     output_roots=prepared.output_roots,
                     execution_strategies=prepared.execution_strategies,
+                    local_root=prepared.local_root,
                     cleanup=mock.Mock(
                         side_effect=FreshnessError("simulated staging cleanup failure")
                     ),

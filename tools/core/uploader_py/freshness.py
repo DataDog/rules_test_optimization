@@ -100,6 +100,8 @@ class FreshnessPreparation:
     output_roots: Mapping[str, Path] = field(default_factory=dict)
     # Output key -> the strategy BEP reported for the attempt that wrote it.
     execution_strategies: Mapping[str, str] = field(default_factory=dict)
+    # The resolved local testlogs root, the only root of an unbound output key.
+    local_root: Path | None = None
 
     def cleanup(self) -> None:
         """Remove only per-invocation staging roots owned by the doctor."""
@@ -298,18 +300,19 @@ def prepare_freshness(
         scan_roots.append(ScanRoot(local_testlogs_root))
     output_roots: dict[str, Path] = {}
     execution_strategies: dict[str, str] = {}
-    if doctor_runtime is not None and bep_processing_required:
-        bep_roots, execution_strategies = doctor_runtime._bep_test_output_sources(list(bep_files))
-        # Tests with their own configuration write outside bazel-testlogs. A
-        # key is bound to its BEP root only when that root is present here.
-        roots_by_label = {label: path.resolve() for label, path in bep_roots.items()}
-        present = {root for root in set(roots_by_label.values()) if root.is_dir()}
-        output_roots = {key: roots_by_label[label] for label, key in plan.eligible_outputs
-                        if roots_by_label.get(label) in present}
-        local_root = local_testlogs_root.resolve() if local_testlogs_root is not None else None
-        for root in sorted(present):
-            if root != local_root:
-                scan_roots.append(ScanRoot(root))
+    local_root = local_testlogs_root.resolve() if local_testlogs_root is not None else None
+    # Only a BEP that freshness accepted moves outputs or tags strategies: an
+    # optional BEP that it rejected leaves discovery on the local root.
+    if doctor_runtime is not None and doctor_freshness is not None:
+        sources = doctor_runtime._present_bep_test_output_sources(list(bep_files))
+        execution_strategies = dict(sources.strategies)
+        # Tests with their own configuration write outside bazel-testlogs.
+        # Each eligible key is bound to the root of the result that wrote it,
+        # when that root is present here.
+        output_roots = {key: sources.roots_by_key[key] for _label, key in plan.eligible_outputs
+                        if key in sources.roots_by_key}
+        for root in sorted(set(output_roots.values()) - {local_root}, key=lambda path: path.as_posix()):
+            scan_roots.append(ScanRoot(root))
     staged_root_paths = {Path(item.staging_root).resolve() for item in staged_artifacts}
     if staging_owner is not None:
         # Finalization must see incomplete owned roots even when preparation
@@ -353,6 +356,7 @@ def prepare_freshness(
         _owned_run_roots=tuple(staging_owner.run_roots) if staging_owner is not None else (),
         output_roots=output_roots,
         execution_strategies=execution_strategies,
+        local_root=local_root,
     )
 
 

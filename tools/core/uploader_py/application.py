@@ -686,6 +686,7 @@ def _discover_payloads(
             return bind_output_roots(
                 [scan_roots((root,), ()) for root in preparation.scan_roots],
                 preparation.output_roots,
+                local_root=preparation.local_root,
                 max_depth=config.max_depth,
                 staged_output_keys=selected_output_keys,
             )
