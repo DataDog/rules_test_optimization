@@ -282,6 +282,8 @@ Any configuration change in the Datadog UI (feature toggles, test settings, etc.
 
 These features rely on an API that returns the list of known tests for a service.
 
+The sync requests that list in pages, as dd-trace-go does, and writes the merged pages as one unpaginated `known_tests.json`.
+
 * Adding a new test already invalidates the cache for its test rule.  
 * Per‑module splitting reduces blast radius: depending on `:module_<sanitized>` limits cache invalidation to tests that opt into that module bundle.  
 * The extension also provides local kill‑switches (attributes) so teams can opt out of requesting Known Tests regardless of server flags when stricter caching is needed.

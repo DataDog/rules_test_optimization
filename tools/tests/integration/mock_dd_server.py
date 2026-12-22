@@ -56,6 +56,15 @@ DELAY_SETTINGS_SERVICE = "delay-settings-service"
 RETRY_SETTINGS_SERVICE = "retry-settings-service"
 MALFORMED_KNOWN_TESTS_SERVICE = "malformed-known-tests-service"
 RETRY_KNOWN_TESTS_SERVICE = "retry-known-tests-service"
+PAGINATED_KNOWN_TESTS_SERVICE = "paginated-known-tests-service"
+REPEATED_CURSOR_KNOWN_TESTS_SERVICE = "repeated-cursor-known-tests-service"
+# Pages served to PAGINATED_KNOWN_TESTS_SERVICE, keyed by the page_state that
+# requests them. The sync must merge them into one unpaginated response.
+PAGINATED_KNOWN_TESTS_PAGES = {
+    "": ("cursor-2", {"moduleA": {"suiteA": ["test1"]}}),
+    "cursor-2": ("cursor-3", {"moduleA": {"suiteA": ["test2"], "suiteB": ["test3"]}}),
+    "cursor-3": ("", {"module-b": {"suiteC": ["test4"]}}),
+}
 MALFORMED_KNOWN_TESTS_BODY = b"NOT_JSON_KNOWN_TESTS_RESPONSE"
 MALFORMED_TEST_MANAGEMENT_COMMIT_MESSAGE = "malformed-test-management-commit-message"
 RETRY_TEST_MANAGEMENT_COMMIT_MESSAGE = "retry-test-management-commit-message"
@@ -400,6 +409,35 @@ class _Handler(BaseHTTPRequestHandler):
             return "configurations must be an object"
         return None
 
+    def _known_tests_page_state(self, body):
+        """Return the request's page_state, or None without page_info."""
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        page_info = data.get("data", {}).get("attributes", {}).get("page_info")
+        if not isinstance(page_info, dict):
+            return None
+        page_state = page_info.get("page_state", "")
+        return page_state if isinstance(page_state, str) else None
+
+    def _paginated_known_tests_response(self, body):
+        """Serve one page of PAGINATED_KNOWN_TESTS_PAGES, or None on an unknown page_state."""
+        page_state = self._known_tests_page_state(body)
+        if page_state not in PAGINATED_KNOWN_TESTS_PAGES:
+            return None
+        cursor, tests = PAGINATED_KNOWN_TESTS_PAGES[page_state]
+        return {
+            "data": {
+                "id": "1",
+                "type": "ci_app_libraries_tests",
+                "attributes": {
+                    "tests": tests,
+                    "page_info": {"cursor": cursor, "size": len(tests), "has_next": bool(cursor)},
+                },
+            },
+        }
+
     def _extract_attribute(self, body, key):
         """Extract a string attribute from request body; return empty on miss."""
         try:
@@ -718,6 +756,26 @@ class _Handler(BaseHTTPRequestHandler):
                     {"errors": [{"status": "429", "title": "mock transient known-tests rate limit"}]},
                     extra_headers = {"Retry-After": "1"},
                 )
+                return
+            if self._extract_service(body) == PAGINATED_KNOWN_TESTS_SERVICE:
+                response = self._paginated_known_tests_response(body)
+                if response is None:
+                    self._send_json(400, _json_error("unexpected known-tests page_state"))
+                    return
+                self._send_json(200, response)
+                return
+            if self._extract_service(body) == REPEATED_CURSOR_KNOWN_TESTS_SERVICE:
+                # Every page points back to the first cursor, which must stop the sync.
+                self._send_json(200, {
+                    "data": {
+                        "id": "1",
+                        "type": "ci_app_libraries_tests",
+                        "attributes": {
+                            "tests": {"moduleA": {"suiteA": ["test1"]}},
+                            "page_info": {"cursor": "cursor-1", "size": 1, "has_next": True},
+                        },
+                    },
+                })
                 return
             service = self._extract_service(body)
             try:

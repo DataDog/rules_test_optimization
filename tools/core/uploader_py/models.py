@@ -47,6 +47,8 @@ class FileTask:
     test_outputs_dir: Path | None = None
     output_key: str | None = None
     target_label: str | None = None
+    # The strategy BEP reported for the attempt that wrote this output.
+    execution_strategy: str | None = None
     # Discovery walks resolved scan roots without entering links, so the
     # source and its output directory are already real paths.
     real_paths: bool = False

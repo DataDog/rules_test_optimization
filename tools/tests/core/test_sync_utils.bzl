@@ -45,6 +45,7 @@ load(
     "http_retry_attempts_for_tests",
     "http_retry_delay_seconds_for_tests",
     "load_github_event_payload_for_tests",
+    "merge_known_tests_pages_for_tests",
     "missing_required_git_metadata_for_tests",
     "new_telemetry_facts_for_tests",
     "nonreproducible_repository_metadata_for_tests",
@@ -123,6 +124,91 @@ def _test_management_response_id_canonicalization_test(ctx):
         without_id,
         canonicalize_test_management_response_for_tests(without_id),
     )
+    return unittest.end(env)
+
+def _known_tests_pages_merge_test(ctx):
+    """Known-tests pages merge into one response in the unpaginated shape."""
+    env = unittest.begin(ctx)
+    first = {
+        "data": {
+            "id": "page-1",
+            "type": "ci_app_libraries_tests",
+            "attributes": {
+                "tests": {
+                    "module-a": {"suite_a": ["TestOne"]},
+                },
+                "page_info": {"cursor": "c1", "size": 1, "has_next": True},
+            },
+        },
+    }
+    second = {
+        "data": {
+            "id": "page-2",
+            "type": "ci_app_libraries_tests",
+            "attributes": {
+                "tests": {
+                    "module-a": {"suite_a": ["TestTwo"], "suite_b": ["TestThree"]},
+                    "module-b": {"suite_c": ["TestFour"]},
+                },
+                "page_info": {"cursor": "c2", "size": 3, "has_next": False},
+            },
+        },
+    }
+    asserts.equals(
+        env,
+        {
+            "data": {
+                "id": "page-1",
+                "type": "ci_app_libraries_tests",
+                "attributes": {
+                    "tests": {
+                        "module-a": {"suite_a": ["TestOne", "TestTwo"], "suite_b": ["TestThree"]},
+                        "module-b": {"suite_c": ["TestFour"]},
+                    },
+                },
+            },
+        },
+        merge_known_tests_pages_for_tests([first, second]),
+    )
+    asserts.equals(
+        env,
+        "c1",
+        first["data"]["attributes"]["page_info"]["cursor"],
+        "merging must not change the pages",
+    )
+
+    # A malformed module is left out rather than merged as an empty one.
+    asserts.equals(
+        env,
+        {"module_a": {"suite": ["TestOne"]}},
+        merge_known_tests_pages_for_tests([
+            {"data": {"attributes": {"tests": {"module-a": None, "module_a": {"suite": ["TestOne"]}}}}},
+        ])["data"]["attributes"]["tests"],
+    )
+
+    # An unpaginated response keeps its shape, including maps of test names.
+    unpaginated = {"data": {"attributes": {"tests": {"module": {"suite": {"TestOne": {}}}}}}}
+    asserts.equals(env, unpaginated, merge_known_tests_pages_for_tests([unpaginated]))
+    asserts.equals(
+        env,
+        {"module": {"suite": {"TestOne": {}, "TestTwo": {}}}},
+        merge_known_tests_pages_for_tests([
+            unpaginated,
+            {"data": {"attributes": {"tests": {"module": {"suite": {"TestTwo": {}}}}}}},
+        ])["data"]["attributes"]["tests"],
+    )
+
+    # Pages without tests add nothing, and a response without data is kept as is.
+    asserts.equals(
+        env,
+        {"data": {"attributes": {"tests": {"module": {"suite": ["TestOne"]}}}}},
+        merge_known_tests_pages_for_tests([
+            {"data": {"attributes": {"tests": {"module": {"suite": ["TestOne"]}}, "page_info": {"cursor": "c", "has_next": True}}}},
+            {"data": {"attributes": {"page_info": {"has_next": False}}}},
+            {"data": []},
+        ]),
+    )
+    asserts.equals(env, {"errors": []}, merge_known_tests_pages_for_tests([{"errors": []}]))
     return unittest.end(env)
 
 def _fake_read_ctx(file_map):
@@ -2383,6 +2469,7 @@ normalize_out_dir_or_fail_test = unittest.make(_normalize_out_dir_or_fail_test)
 collect_known_tests_modules_defensive_shape_test = unittest.make(_collect_known_tests_modules_defensive_shape_test)
 collect_test_management_modules_defensive_shape_test = unittest.make(_collect_test_management_modules_defensive_shape_test)
 test_management_response_id_canonicalization_test = unittest.make(_test_management_response_id_canonicalization_test)
+known_tests_pages_merge_test = unittest.make(_known_tests_pages_merge_test)
 collect_flaky_tests_modules_defensive_shape_test = unittest.make(_collect_flaky_tests_modules_defensive_shape_test)
 export_bzl_manifest_path_test = unittest.make(_export_bzl_manifest_path_test)
 export_bzl_escaping_test = unittest.make(_export_bzl_escaping_test)

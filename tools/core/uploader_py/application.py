@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 import sys
 import time
-from typing import Callable, TextIO
+from typing import Callable, Iterable, TextIO
 
 from topt_runtime.runfiles import RunfileResolutionError, RunfilesResolver
 from topt_runtime.bep_execution import exclusively_cached_labels
@@ -29,9 +29,11 @@ from .discovery import (
     DiscoveryResult,
     NativeDiscoveryUnavailable,
     ScanRoot,
+    bind_output_roots,
     count_tasks_by_payload_type,
     discover_file_tasks,
     discover_file_tasks_with_ddtest,
+    with_execution_strategies,
     resolve_local_testlogs_root,
     tests_executed,
     wait_for_quiescence,
@@ -232,7 +234,10 @@ def _run_uploader_with_lock(
                 freshness_mode=config.freshness_mode,
                 expected_targets=expected_targets_plan.targets,
             )
-        eligible_discovery = freshness_selection.discovery
+        eligible_discovery = with_execution_strategies(
+            freshness_selection.discovery,
+            freshness_preparation.execution_strategies,
+        )
         owned_roots = tuple(root.resolve() for root in freshness_preparation.staged_roots)
         eligible_by_id = {task.task_id: task for task in eligible_discovery.tasks}
         retained_tasks = tuple(eligible_by_id.get(task.task_id, task) for task in raw_discovery.tasks if task.task_id in eligible_by_id
@@ -676,23 +681,39 @@ def _discover_payloads(
     native: list[Path] = [ddtest] if ddtest is not None else []
     fallback_warnings: list[str] = []
 
+    # Any root other than the local and staged ones is a BEP root, which
+    # supplies only the outputs bound to it, even when it is the only root.
+    bep_roots = any(not root.staged and root.path.resolve() != preparation.local_root
+                    for root in preparation.scan_roots)
+
     def scan() -> DiscoveryResult:
+        if preparation.output_roots and bep_roots:
+            return bind_output_roots(
+                [scan_roots((root,), ()) for root in preparation.scan_roots],
+                preparation.output_roots,
+                local_root=preparation.local_root,
+                max_depth=config.max_depth,
+                staged_output_keys=selected_output_keys,
+            )
+        return scan_roots(preparation.scan_roots, selected_output_keys)
+
+    def scan_roots(roots: tuple[ScanRoot, ...], staged_output_keys: Iterable[str]) -> DiscoveryResult:
         if native:
             try:
                 return discover_file_tasks_with_ddtest(
                     native[0],
-                    preparation.scan_roots,
+                    roots,
                     max_depth=config.max_depth,
-                    staged_output_keys=selected_output_keys,
+                    staged_output_keys=staged_output_keys,
                 )
             except NativeDiscoveryUnavailable as exc:
                 logger.warning("ddtest_discovery_unavailable: discovering payloads in Python (%s)", exc)
                 native.clear()
                 fallback_warnings.append("ddtest_discovery_unavailable")
         discovery = discover_file_tasks(
-            preparation.scan_roots,
+            roots,
             max_depth=config.max_depth,
-            staged_output_keys=selected_output_keys,
+            staged_output_keys=staged_output_keys,
         )
         if fallback_warnings:
             discovery = replace(discovery, warning_codes=tuple(dict.fromkeys(fallback_warnings + list(discovery.warning_codes))))

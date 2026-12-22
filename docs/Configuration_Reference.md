@@ -414,6 +414,10 @@ adds its keys to the target's events.
 | `bazel.go.sdk.name` | `ddto`, the SDK name that selects the instrumented toolchains |
 | `bazel.go.sdk.version` | Version of the instrumented Go SDK, when rules_go reports it |
 
+With BEP freshness, the uploader also adds `bazel.execution.strategy` to the
+events of every runtime: the strategy that the BEP reports for the attempt that
+wrote them, such as `remote` or `linux-sandbox`. A cached result has none.
+
 ## Sync extension attributes
 
 Extension tag: `test_optimization_sync.test_optimization_sync(...)`
