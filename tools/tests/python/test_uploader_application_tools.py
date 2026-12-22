@@ -13,6 +13,7 @@ These tests isolate preflight, cleanup, and reporting regressions from HTTP beha
 from __future__ import annotations
 
 from contextlib import redirect_stderr
+import gzip
 from io import StringIO
 import json
 from pathlib import Path
@@ -186,6 +187,106 @@ class ApplicationTests(unittest.TestCase):
                     self.assertNotIn("INFO:", diagnostics.getvalue())
                 self.assertEqual(level == "DEBUG", "skipping cached or non-current test output:" in diagnostics.getvalue())
             self.assertTrue(all(report == reports[0] for report in reports))
+
+    def test_bep_roots_and_strategies_reach_the_uploaded_events(self) -> None:
+        """A test with its own configuration uploads from its BEP root, with its strategy."""
+        with tempfile.TemporaryDirectory() as raw_root:
+            root = Path(raw_root).resolve()
+            testlogs = root / "bazel-testlogs"
+            transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            outputs = {
+                "plain": testlogs / "pkg" / "plain" / "test.outputs",
+                "race": transitioned / "pkg" / "race" / "test.outputs",
+                # An earlier run's copy, which top-level discovery would otherwise find first.
+                "stale": testlogs / "pkg" / "race" / "test.outputs",
+            }
+            for name, output in outputs.items():
+                _write_payload(output, "tests", "events.json",
+                               {"version": 1, "events": [{"type": "test", "content": {"meta": {"event.id": name}}}]})
+                label = "//pkg:" + ("race" if name == "stale" else name)
+                (output / "bazel_target_metadata.json").write_text(json.dumps({"bazel.target": label, "bazel.package": "pkg"}))
+            events = []
+            for name, strategy in (("plain", "linux-sandbox"), ("race", "remote")):
+                event = _bep_test_result("//pkg:" + name, output=outputs[name])
+                event["testResult"]["executionInfo"] = {"strategy": strategy}
+                events.append(event)
+            bep = root / "bep.json"
+            bep.write_text(complete_bep_json("\n".join(json.dumps(event) for event in events), invocation=str(bep)))
+            report_path = root / "report.json"
+            config = self._config(root, dry_run=False, fail_on_error=True, allow_cached_payload_uploads=False,
+                extra_environment={"DD_API_KEY": "dummy", "DD_TEST_OPTIMIZATION_KEEP_PAYLOADS": "true"},
+                extra_arguments=("--freshness-source=bep", "--freshness-mode=required", "--workers=1",
+                                 f"--bep-json={bep}", f"--report-json={report_path}"))
+            received: dict[str, dict] = {}
+
+            class Transport:
+                def post_json(self, _url, _headers, body, **_kwargs):
+                    data = body.read_bytes() if isinstance(body, Path) else bytes(body)
+                    if data[:2] == b"\x1f\x8b":
+                        data = gzip.decompress(data)
+                    for event in json.loads(data).get("events", []):
+                        meta = event["content"]["meta"]
+                        received[meta["event.id"]] = meta
+                    return HttpResult(200, 1)
+
+                def close(self):
+                    pass
+
+            diagnostics = StringIO()
+            rc = run_uploader(config, resolver=RunfilesResolver.from_environment(cwd=root, environ={}),
+                endpoints=build_endpoints(config), logger=configure_logging(debug=False, stream=diagnostics),
+                stream=StringIO(), transport_factory=Transport)
+
+            self.assertEqual(0, rc, diagnostics.getvalue())
+            self.assertEqual(["plain", "race"], sorted(received))
+            self.assertEqual("linux-sandbox", received["plain"]["bazel.execution.strategy"])
+            self.assertEqual("remote", received["race"]["bazel.execution.strategy"])
+            self.assertEqual("//pkg:race", received["race"]["bazel.target"])
+
+    def test_a_lone_bep_root_supplies_only_the_outputs_bound_to_it(self) -> None:
+        """Without bazel-testlogs, the only BEP root still holds stale copies of other tests' outputs."""
+        with tempfile.TemporaryDirectory() as raw_root:
+            root = Path(raw_root).resolve()
+            transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            outputs = {
+                "race": transitioned / "pkg" / "race" / "test.outputs",
+                # An earlier run of //pkg:old, whose current root is not on this machine.
+                "old": transitioned / "pkg" / "old" / "test.outputs",
+            }
+            for name, output in outputs.items():
+                _write_payload(output, "tests", "events.json",
+                               {"version": 1, "events": [{"type": "test", "content": {"meta": {"event.id": name}}}]})
+                (output / "bazel_target_metadata.json").write_text(
+                    json.dumps({"bazel.target": "//pkg:" + name, "bazel.package": "pkg"}))
+            elsewhere = root / "bazel-out" / "k8-fastbuild-ST-ffff" / "testlogs" / "pkg" / "old" / "test.outputs"
+            events = [_bep_test_result("//pkg:race", output=outputs["race"]),
+                      _bep_test_result("//pkg:old", output=elsewhere)]
+            bep = root / "bep.json"
+            bep.write_text(complete_bep_json("\n".join(json.dumps(event) for event in events), invocation=str(bep)))
+            config = self._config(root, dry_run=False, allow_cached_payload_uploads=False,
+                extra_environment={"DD_API_KEY": "dummy", "DD_TEST_OPTIMIZATION_KEEP_PAYLOADS": "true",
+                                   "TESTLOGS_DIR": ""},
+                extra_arguments=("--freshness-source=bep", "--freshness-mode=required", "--workers=1",
+                                 f"--bep-json={bep}"))
+            received: list[str] = []
+
+            class Transport:
+                def post_json(self, _url, _headers, body, **_kwargs):
+                    data = body.read_bytes() if isinstance(body, Path) else bytes(body)
+                    if data[:2] == b"\x1f\x8b":
+                        data = gzip.decompress(data)
+                    received.extend(event["content"]["meta"]["event.id"] for event in json.loads(data).get("events", []))
+                    return HttpResult(200, 1)
+
+                def close(self):
+                    pass
+
+            diagnostics = StringIO()
+            run_uploader(config, resolver=RunfilesResolver.from_environment(cwd=root, environ={}),
+                endpoints=build_endpoints(config), logger=configure_logging(debug=False, stream=diagnostics),
+                stream=StringIO(), transport_factory=Transport)
+
+            self.assertEqual(["race"], received, diagnostics.getvalue())
 
     def _config(
         self,
@@ -1331,6 +1432,9 @@ class ApplicationTests(unittest.TestCase):
                     plan=prepared.plan,
                     scan_roots=prepared.scan_roots,
                     staged_roots=prepared.staged_roots,
+                    output_roots=prepared.output_roots,
+                    execution_strategies=prepared.execution_strategies,
+                    local_root=prepared.local_root,
                     cleanup=mock.Mock(
                         side_effect=FreshnessError("simulated staging cleanup failure")
                     ),

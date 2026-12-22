@@ -87,6 +87,65 @@ class FreshnessTests(unittest.TestCase):
             self.assertIn("bep_freshness_unavailable", prepared.plan.warning_codes)
             self.assertEqual((ScanRoot(testlogs),), prepared.scan_roots)
 
+    def test_a_rejected_optional_bep_adds_no_roots_or_strategies(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_root:
+            root = Path(raw_root).resolve()
+            testlogs = root / "bazel-testlogs"
+            testlogs.mkdir()
+            transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            output = transitioned / "pkg" / "race" / "test.outputs"
+            _payload(output)
+            # A valid result line, then a line that is not JSON: optional
+            # freshness rejects the whole BEP.
+            bep = root / "bep.json"
+            bep.write_text(json.dumps({
+                "id": {"testResult": {"label": "//pkg:race", "run": 1, "shard": 1, "attempt": 1}},
+                "testResult": {"status": "PASSED", "executionInfo": {"strategy": "remote"},
+                               "testActionOutput": [{"name": "test.outputs", "uri": output.as_uri()}]},
+            }) + "\n{broken\n", encoding="utf-8")
+            config = self._config(root, "--freshness-source=bep", "--freshness-mode=optional", f"--bep-json={bep}")
+
+            prepared = prepare_freshness(
+                config,
+                resolver=RunfilesResolver.from_environment(cwd=root, environ={}),
+                local_testlogs_root=testlogs,
+            )
+
+            self.assertFalse(prepared.plan.eligibility_enabled)
+            self.assertEqual((ScanRoot(testlogs),), prepared.scan_roots)
+            self.assertEqual({}, dict(prepared.output_roots))
+            self.assertEqual({}, dict(prepared.execution_strategies))
+
+    def test_a_bep_read_only_for_staging_adds_no_roots_or_strategies(self) -> None:
+        """With freshness disabled, a BEP read to stage artifacts leaves discovery on the local root."""
+        with tempfile.TemporaryDirectory() as raw_root:
+            root = Path(raw_root).resolve()
+            testlogs = root / "bazel-testlogs"
+            testlogs.mkdir()
+            transitioned = root / "bazel-out" / "k8-fastbuild-ST-1a2b" / "testlogs"
+            output = transitioned / "pkg" / "race" / "test.outputs"
+            _payload(output)
+            bep = root / "bep.json"
+            bep.write_text(complete_bep_json(json.dumps({
+                "id": {"testResult": {"label": "//pkg:race", "run": 1, "shard": 1, "attempt": 1}},
+                "testResult": {"status": "PASSED", "executionInfo": {"strategy": "remote"},
+                               "testActionOutput": [{"name": "test.outputs", "uri": output.as_uri()}]},
+            }), invocation=str(bep)), encoding="utf-8")
+            config = self._config(root, "--freshness-source=bep", "--freshness-mode=disabled",
+                                  "--artifact-source=bep", f"--bep-json={bep}")
+
+            prepared = prepare_freshness(
+                config,
+                resolver=RunfilesResolver.from_environment(cwd=root, environ={}),
+                local_testlogs_root=testlogs,
+            )
+            try:
+                self.assertEqual({}, dict(prepared.output_roots))
+                self.assertEqual({}, dict(prepared.execution_strategies))
+                self.assertNotIn(ScanRoot(transitioned), prepared.scan_roots)
+            finally:
+                prepared.cleanup()
+
     def test_remote_only_expected_output_fails_after_other_results(self) -> None:
         plan = FreshnessPlan(
             selected_source="bep",

@@ -23,6 +23,7 @@ from uploader_test_support import add_uploader_runtime_to_path
 add_uploader_runtime_to_path()
 
 from topt_runtime.bep_execution import BepTestExecution, ambiguous_execution_outputs, missing_test_shards
+from topt_runtime.bep_execution import testlogs_relative_path
 from test_python_tools import _load_module
 
 
@@ -31,6 +32,33 @@ def execution(*, invocation="one", configuration="config", run=1, shard=0, attem
 
 
 class BepExecutionTests(unittest.TestCase):
+    def test_testlogs_relative_path_keeps_a_package_named_testlogs(self) -> None:
+        for path, want in (
+            ("/out/bazel-out/k8-fastbuild/testlogs/pkg/testlogs/target/test.outputs", "pkg/testlogs/target/test.outputs"),
+            ("bazel-out/k8-fastbuild-ST-1a2b/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
+            ("/ws/bazel-testlogs/pkg/testlogs/target/test.log", "pkg/testlogs/target/test.log"),
+            # The physical bazel-out root wins over a bazel-testlogs ancestor.
+            ("/data/bazel-testlogs/ws/bazel-out/k8-fastbuild-ST-1a2b/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
+            # Other layouts keep the part after their last testlogs component.
+            ("/elsewhere/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
+            ("C:/elsewhere/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
+            ("x/testlogs/pkg/a/test.outputs", "pkg/a/test.outputs"),
+            ("pkg/a/test.outputs", "pkg/a/test.outputs"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(want, testlogs_relative_path(path))
+
+    def test_a_root_relative_output_key_keeps_every_component(self) -> None:
+        doctor = _load_module("doctor_root_relative_key", "tools/core/test_optimization_doctor.py")
+        for path, want in (
+            ("pkg/testlogs/target/test.outputs", "pkg/testlogs/target/test.outputs"),
+            ("pkg\\testlogs\\target\\test.outputs", "pkg/testlogs/target/test.outputs"),
+            ("./pkg/testlogs/target/test.log", "pkg/testlogs/target/test.outputs"),
+            ("pkg/a/test.outputs/payloads/tests/x.json", "pkg/a/test.outputs"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(want, doctor._bep_test_output_key(path, root_relative=True))
+
     def test_named_target_log_references_keep_each_shards_output_root(self):
         from test_python_tools import TestOptimizationDoctorTests
         from test_uploader_application_tools import _bep_test_result, _write_payload

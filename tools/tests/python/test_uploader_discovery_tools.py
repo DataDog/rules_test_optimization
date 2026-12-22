@@ -26,12 +26,15 @@ from uploader_py.discovery import (  # noqa: E402
     DiscoveryError,
     NativeDiscoveryUnavailable,
     ScanRoot,
+    bind_output_roots,
     discover_file_tasks,
     discover_file_tasks_with_ddtest,
     payload_latest_mtime,
+    read_task_metadata,
     resolve_local_testlogs_root,
     tests_executed,
     wait_for_quiescence,
+    with_execution_strategies,
 )
 from uploader_py.models import PayloadType  # noqa: E402
 
@@ -332,6 +335,107 @@ class DiscoveryTests(unittest.TestCase):
 
             self.assertEqual("quiescent", result.reason)
             self.assertEqual(1, len(result.discovery.tasks))
+
+    def test_bound_output_keys_come_only_from_their_bep_root(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_root:
+            base = Path(raw_root).resolve()
+            top = base / "bazel-testlogs"
+            transitioned = base / "bazel-out" / "k8-fastbuild-ST-1234" / "testlogs"
+            # A stale copy of the race test in the top-level testlogs sorts first.
+            _payload(top / "pkg" / "race" / "test.outputs", "tests", "stale.json")
+            _payload(top / "pkg" / "plain" / "test.outputs", "tests", "plain.json")
+            _payload(transitioned / "pkg" / "race" / "test.outputs", "tests", "fresh.json")
+            _payload(transitioned / "pkg" / "other" / "test.outputs", "tests", "other.json")
+
+            # An unbound output of the top-level root stays; the transitioned
+            # root contributes only what the BEP binds to it.
+            _payload(top / "pkg" / "local" / "test.outputs", "tests", "local.json")
+            merged = bind_output_roots(
+                [discover_file_tasks((ScanRoot(root),)) for root in (top, transitioned)],
+                {"pkg/race/test.outputs": transitioned, "pkg/plain/test.outputs": top},
+                local_root=top,
+            )
+
+            self.assertEqual(
+                ["pkg/local/test.outputs/payloads/tests/local.json",
+                 "pkg/plain/test.outputs/payloads/tests/plain.json",
+                 "pkg/race/test.outputs/payloads/tests/fresh.json"],
+                [task.display_path for task in merged.tasks],
+            )
+            self.assertEqual(["file-000001", "file-000002", "file-000003"], [task.task_id for task in merged.tasks])
+            self.assertEqual(transitioned / "pkg" / "race" / "test.outputs", merged.tasks[2].test_outputs_dir)
+            self.assertEqual(3, merged.counts()[PayloadType.TEST])
+
+    def test_an_unbound_key_never_comes_from_a_root_added_for_other_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_root:
+            base = Path(raw_root).resolve()
+            top = base / "bazel-testlogs"
+            transitioned = base / "bazel-out" / "k8-fastbuild-ST-1234" / "testlogs"
+            staged = base / "staged"
+            top.mkdir()
+            _payload(transitioned / "pkg" / "race" / "test.outputs", "tests", "fresh.json")
+            # An earlier run's output, which the BEP does not report, and an
+            # output whose BEP root is missing: neither has a copy under top.
+            _payload(transitioned / "pkg" / "old" / "test.outputs", "tests", "old.json")
+            _payload(transitioned / "pkg" / "missing_root" / "test.outputs", "tests", "stale.json")
+            _payload(staged / "pkg" / "staged" / "test.outputs", "tests", "staged.json")
+
+            merged = bind_output_roots(
+                [discover_file_tasks((ScanRoot(top),)), discover_file_tasks((ScanRoot(transitioned),)),
+                 discover_file_tasks((ScanRoot(staged, staged=True),))],
+                {"pkg/race/test.outputs": transitioned},
+                local_root=top,
+            )
+
+            self.assertEqual(
+                ["pkg/race/test.outputs/payloads/tests/fresh.json",
+                 "pkg/staged/test.outputs/payloads/tests/staged.json"],
+                [task.display_path for task in merged.tasks],
+            )
+
+    def test_bound_discovery_reports_a_missing_staged_output_once(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_root:
+            base = Path(raw_root).resolve()
+            top, other = base / "bazel-testlogs", base / "other" / "testlogs"
+            _payload(top / "pkg" / "a" / "test.outputs", "tests", "a.json")
+            _payload(other / "pkg" / "b" / "test.outputs", "tests", "b.json")
+
+            merged = bind_output_roots(
+                [discover_file_tasks((ScanRoot(root),)) for root in (top, other)],
+                {"pkg/b/test.outputs": other},
+                local_root=top,
+                staged_output_keys=("pkg/a/test.outputs",),
+            )
+
+            self.assertEqual(["pkg/b/test.outputs/payloads/tests/b.json"], [task.display_path for task in merged.tasks])
+            self.assertEqual(("selected_staged_output_missing",), merged.warning_codes)
+
+    def test_execution_strategy_reaches_each_tasks_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_root:
+            root = Path(raw_root) / "bazel-testlogs"
+            with_sidecar = root / "pkg" / "remote" / "test.outputs"
+            without_sidecar = root / "pkg" / "local" / "test.outputs"
+            invalid_sidecar = root / "pkg" / "invalid" / "test.outputs"
+            unknown = root / "pkg" / "unknown" / "test.outputs"
+            for output in (with_sidecar, without_sidecar, invalid_sidecar, unknown):
+                _payload(output, "tests", "events.json")
+            (with_sidecar / "bazel_target_metadata.json").write_text('{"bazel.target": "//pkg:remote"}', encoding="utf-8")
+            (invalid_sidecar / "bazel_target_metadata.json").write_text("[]", encoding="utf-8")
+
+            discovery = with_execution_strategies(discover_file_tasks((ScanRoot(root),)), {
+                "pkg/remote/test.outputs": "remote",
+                "pkg/local/test.outputs": "linux-sandbox",
+                "pkg/invalid/test.outputs": "remote",
+            })
+            by_target = {task.output_key.split("/")[1]: task for task in discovery.tasks}
+
+            self.assertEqual("remote", by_target["remote"].execution_strategy)
+            self.assertIsNone(by_target["unknown"].execution_strategy)
+            self.assertEqual(({"bazel.target": "//pkg:remote", "bazel.execution.strategy": "remote"}, None),
+                             read_task_metadata(by_target["remote"]))
+            self.assertEqual(({"bazel.execution.strategy": "linux-sandbox"}, None), read_task_metadata(by_target["local"]))
+            self.assertEqual((None, "bazel_metadata_invalid"), read_task_metadata(by_target["invalid"]))
+            self.assertEqual((None, None), read_task_metadata(by_target["unknown"]))
 
 
 if __name__ == "__main__":

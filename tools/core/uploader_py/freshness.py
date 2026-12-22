@@ -21,10 +21,11 @@ import logging
 from pathlib import Path
 import sys
 from types import ModuleType
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from topt_runtime.bep_execution import (BepTestExecution, exclusively_cached_labels, missing_test_shards,
-    first_bep_completeness_error, resolve_freshness_policy, test_result_event_count, completed_empty_test_session)
+    first_bep_completeness_error, resolve_freshness_policy, test_result_event_count, completed_empty_test_session,
+    testlogs_relative_path)
 from topt_runtime.runfiles import RunfileResolutionError, RunfilesResolver
 
 from .config import UploaderConfig
@@ -96,6 +97,12 @@ class FreshnessPreparation:
     _staging_base_path: Path | None = None
     _owned_run_roots: tuple[Path, ...] = ()
     report_context: BepReportContext = BepReportContext()
+    # Output key -> the testlogs root BEP reported for its label.
+    output_roots: Mapping[str, Path] = field(default_factory=dict)
+    # Output key -> the strategy BEP reported for the attempt that wrote it.
+    execution_strategies: Mapping[str, str] = field(default_factory=dict)
+    # The resolved local testlogs root, the only root of an unbound output key.
+    local_root: Path | None = None
 
     def cleanup(self) -> None:
         """Remove only per-invocation staging roots owned by the doctor."""
@@ -292,6 +299,22 @@ def prepare_freshness(
     scan_roots: list[ScanRoot] = []
     if local_testlogs_root is not None:
         scan_roots.append(ScanRoot(local_testlogs_root))
+    output_roots: dict[str, Path] = {}
+    execution_strategies: dict[str, str] = {}
+    local_root = local_testlogs_root.resolve() if local_testlogs_root is not None else None
+    # Only a BEP that freshness accepted moves outputs or tags strategies: an
+    # optional BEP that it rejected, or one read only to stage artifacts with
+    # freshness disabled, leaves discovery on the local root.
+    if doctor_runtime is not None and doctor_freshness is not None and config.freshness_mode != "disabled":
+        sources = doctor_runtime._present_bep_test_output_sources(list(bep_files))
+        execution_strategies = dict(sources.strategies)
+        # Tests with their own configuration write outside bazel-testlogs.
+        # Each eligible key is bound to the root of the result that wrote it,
+        # when that root is present here.
+        output_roots = {key: sources.roots_by_key[key] for _label, key in plan.eligible_outputs
+                        if key in sources.roots_by_key}
+        for root in sorted(set(output_roots.values()) - {local_root}, key=lambda path: path.as_posix()):
+            scan_roots.append(ScanRoot(root))
     staged_root_paths = {Path(item.staging_root).resolve() for item in staged_artifacts}
     if staging_owner is not None:
         # Finalization must see incomplete owned roots even when preparation
@@ -333,6 +356,9 @@ def prepare_freshness(
         _staged_artifacts=staged_artifacts,
         _staging_base_path=staging_base_path,
         _owned_run_roots=tuple(staging_owner.run_roots) if staging_owner is not None else (),
+        output_roots=output_roots,
+        execution_strategies=execution_strategies,
+        local_root=local_root,
     )
 
 
@@ -796,8 +822,7 @@ def _stream_execution_log(path: Path) -> Iterable[str]:
 
 def _execution_output_key(raw: str) -> str:
     normalized = raw.replace("\\", "/")
-    if "/testlogs/" in normalized:
-        normalized = normalized.rsplit("/testlogs/", 1)[1]
+    normalized = testlogs_relative_path(normalized)
     if "/test.outputs/" in normalized:
         normalized = normalized.split("/test.outputs/", 1)[0] + "/test.outputs"
     elif not normalized.endswith("/test.outputs"):
