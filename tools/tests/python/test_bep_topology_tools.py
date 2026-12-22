@@ -21,7 +21,7 @@ import unittest
 from uploader_test_support import add_uploader_runtime_to_path, complete_bep_json
 add_uploader_runtime_to_path()
 from topt_runtime.bep_execution import (BepTestExecution, completed_empty_test_session,
-    missing_test_shards, resolve_freshness_policy, first_bep_completeness_error)
+    classify_test_shards, missing_test_shards, resolve_freshness_policy, first_bep_completeness_error)
 from topt_runtime.runfiles import RunfilesResolver
 from uploader_py.application import run_uploader
 from uploader_py.endpoints import build_endpoints
@@ -101,8 +101,9 @@ class BepTopologyTests(unittest.TestCase):
         execution = BepTestExecution(identity, False, "PASSED", frozenset({"one/test.outputs"}))
         empty = {("//pkg:test", "one/test.outputs")}
         self.assertFalse(missing_test_shards([execution], set(), {"//pkg:test"}, empty))
-        for wrong in (replace(execution, status="FAILED"), replace(execution, output_keys=frozenset({"two/test.outputs"}))):
-            self.assertTrue(missing_test_shards([wrong], set(), {"//pkg:test"}, empty))
+        self.assertTrue(missing_test_shards([replace(execution, output_keys=frozenset({"two/test.outputs"}))], set(), {"//pkg:test"}, empty))
+        # The marker does not prove a failed attempt: it stays a failed shard without results.
+        self.assertEqual(([], [identity[:-1]]), classify_test_shards([replace(execution, status="FAILED")], set(), {"//pkg:test"}, empty))
         for mutate in (lambda c: c["meta"].pop("test.session.empty_reason"),
                 lambda c: c["metrics"].update({"test.exit_code": 1}), lambda c: c.update(error=1),
                 lambda c: c.update(test_session_id=0), lambda c: c["meta"].update({"test.status": "pass"})):

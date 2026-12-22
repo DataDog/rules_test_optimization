@@ -22,7 +22,7 @@ from uploader_test_support import add_uploader_runtime_to_path
 
 add_uploader_runtime_to_path()
 
-from topt_runtime.bep_execution import BepTestExecution, ambiguous_execution_outputs, missing_test_shards
+from topt_runtime.bep_execution import BepTestExecution, ambiguous_execution_outputs, classify_test_shards, missing_test_shards
 from topt_runtime.bep_execution import testlogs_relative_path
 from test_python_tools import _load_module
 
@@ -196,7 +196,24 @@ class BepExecutionTests(unittest.TestCase):
         retry = execution(attempt=2, output="retry/test.outputs")
         self.assertEqual([], missing_test_shards((replace(first, status="FAILED"), retry), {("//pkg:test", "retry/test.outputs")}, {"//pkg:test"}))
         self.assertEqual([first.identity[:-1]], missing_test_shards((first, retry), {("//pkg:test", "retry/test.outputs")}, {"//pkg:test"}))
-        self.assertEqual([first.identity[:-1]], missing_test_shards((first, replace(retry, status="FAILED")), {("//pkg:test", "shard0/test.outputs")}, {"//pkg:test"}))
+        # A later failed attempt without results is that attempt's outcome, not lost data.
+        self.assertEqual(([], [first.identity[:-1]]), classify_test_shards((first, replace(retry, status="FAILED")), {("//pkg:test", "shard0/test.outputs")}, {"//pkg:test"}))
+
+    def test_failed_attempt_without_results_is_its_outcome(self):
+        first = execution()
+        retry = execution(attempt=2, output="retry/test.outputs")
+        shard = first.identity[:-1]
+        for status in ("TIMEOUT", "FAILED", "INCOMPLETE", "REMOTE_FAILURE", "FAILED_TO_BUILD", "TOOL_HALTED_BEFORE_TESTING"):
+            with self.subTest(status=status):
+                self.assertEqual(([], [shard]), classify_test_shards((replace(first, status=status),), set(), {"//pkg:test"}))
+        for status in ("PASSED", "FLAKY", "NO_STATUS"):
+            with self.subTest(status=status):
+                self.assertEqual(([shard], []), classify_test_shards((replace(first, status=status),), set(), {"//pkg:test"}))
+        # A failed attempt neither hides a later passed one without results...
+        self.assertEqual(([shard], []), classify_test_shards((replace(first, status="TIMEOUT"), retry), set(), {"//pkg:test"}))
+        # ...nor warns once a later attempt proves the shard.
+        self.assertEqual(([], []), classify_test_shards((replace(first, status="TIMEOUT"), retry), {("//pkg:test", "retry/test.outputs")}, {"//pkg:test"}))
+        self.assertEqual([], missing_test_shards((replace(first, status="TIMEOUT"),), set(), {"//pkg:test"}))
 
     def test_cached_attempt_cannot_hide_fresh_shard(self):
         fresh = execution()

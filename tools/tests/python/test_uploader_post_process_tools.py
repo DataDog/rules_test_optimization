@@ -221,6 +221,46 @@ class PostProcessDoctorTests(unittest.TestCase):
         for section in ("config", "targets", "bep", "artifacts", "summary"):
             self.assertEqual(runs[True][3]["doctor"][section], runs[False][3]["doctor"][section], section)
 
+    def bep_run(self, statuses: dict[str, str]):
+        """Populate one output per target, with test payloads only for "a", under a required BEP."""
+        def populate(root: Path) -> list[str]:
+            events = []
+            for name, status in statuses.items():
+                output = _output(root, name, payload=name == "a")
+                events.append(json.dumps({
+                    "id": {"testResult": {"label": f"//pkg:{name}", "run": 1, "shard": 1, "attempt": 1}},
+                    "testResult": {"status": status, "testActionOutput": [{"name": "test.outputs", "uri": output.as_uri()}]}}))
+            bep = root / "bep.json"
+            bep.write_text(complete_bep_json("\n".join(events), invocation=str(bep)), encoding="utf-8")
+            return [f"--bep-json={bep}", "--freshness-source=bep", "--freshness-mode=required",
+                    *(f"--expected-target=//pkg:{name}" for name in statuses)]
+
+        return self.both(populate)
+
+    def test_a_failed_shard_without_payloads_is_its_outcome_under_the_bep(self) -> None:
+        # A test that times out writes no payloads: under a required BEP, as
+        # without one, the doctor warns and the uploader accepts the shard.
+        warning = _PREFIX + "warning: missing test payloads under " + os.path.join(
+            "ROOT", "bazel-testlogs", "pkg", "b", "test.outputs") + "; its test process wrote no Test Optimization results"
+        runs = self.bep_run({"a": "PASSED", "b": "TIMEOUT"})
+        for post_process, (rc, _summary, diagnostics, report) in runs.items():
+            with self.subTest(post_process=post_process):
+                self.assertEqual(0, rc, diagnostics)
+                self.assertIn(warning, diagnostics)
+                self.assertNotIn("produced no test-result evidence", diagnostics)
+                self.assertEqual(("ok", 0), (report["doctor"]["status"], report["doctor"]["exit_code"]))
+                self.assertEqual(1, report["files"]["succeeded"])
+        self.assertEqual(self.doctor_lines(runs[True][2]), self.doctor_lines(runs[False][2]))
+
+    def test_a_passed_shard_without_payloads_fails_under_the_bep(self) -> None:
+        runs = self.bep_run({"a": "PASSED", "b": "PASSED"})
+        for post_process, (rc, _summary, diagnostics, report) in runs.items():
+            with self.subTest(post_process=post_process):
+                self.assertEqual(1, rc, diagnostics)
+                self.assertIn("[dd-uploader] ERROR: fresh shard produced no test-result evidence: //pkg:b ", diagnostics)
+                self.assertEqual(1, report["exit_code"])
+        self.assertEqual(self.doctor_lines(runs[True][2]), self.doctor_lines(runs[False][2]))
+
     def test_post_process_batches_when_the_environment_asks(self) -> None:
         # The rule leaves batching off; DD_TEST_OPTIMIZATION_BATCH_TEST_PAYLOADS
         # turns it on, for post-process as for the Python uploader.

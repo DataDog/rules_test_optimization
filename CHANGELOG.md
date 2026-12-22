@@ -76,6 +76,13 @@ versioning.
   service with about 90,000 tests failed with HTTP `413`. A next page without
   a new cursor, or more than 1,000 pages, fails the sync instead of looping.
   Telemetry counts each page as a known-tests request.
+- Under a required BEP, a shard that Bazel reports as failed or aborted may end
+  without test results, as a test process that dies leaves it: the doctor
+  warns `failed shard produced no test-result evidence`, counts the target as
+  fresh, and the uploader accepts the shard. A passed shard without results
+  still fails. A payload-less output's sidecar still goes through the metadata
+  checks, and without a sidecar it matches its target only when metadata is
+  optional.
 
 ### Changed
 

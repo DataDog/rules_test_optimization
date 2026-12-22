@@ -34,7 +34,7 @@ from urllib.parse import unquote, urlparse
 import uuid
 import zipfile
 from topt_runtime.bep_execution import (
-    BepTestExecution, ambiguous_execution_outputs, missing_test_shards,
+    BepTestExecution, ambiguous_execution_outputs, classify_test_shards,
     bep_topology_errors, first_bep_completeness_error, resolve_freshness_policy, completed_empty_test_session,
     canonical_output_directory_key, find_test_output_directories, test_result_event_count, exclusively_cached_labels,
     testlogs_relative_path,
@@ -2375,9 +2375,17 @@ def _validate_expected_target_bep_freshness(
     fresh_output_dirs = []
     fresh_labels = set()
     for output_dir, candidate_labels in candidates:
-        if not _payload_files(output_dir) and not _msgpack_payload_files(output_dir):
-            continue
         metadata_files = _metadata_files(output_dir)
+        if not _payload_files(output_dir) and not _msgpack_payload_files(output_dir):
+            # A test process that dies writes no payloads: its target is
+            # still fresh, and the shard check decides whether that is allowed.
+            # Its sidecar still goes through the metadata checks.
+            label = _payloadless_output_label(output_dir, metadata_files, candidate_labels, label_by_output_dir,
+                                              require_bazel_metadata)
+            if label:
+                fresh_labels.add(label)
+                fresh_output_dirs.append(output_dir)
+            continue
         label = ""
         if not metadata_files and require_bazel_metadata:
             _fail(
@@ -2422,6 +2430,38 @@ def _validate_expected_target_bep_freshness(
     return fresh_output_dirs
 
 
+def _payloadless_output_label(
+    output_dir: Path,
+    metadata_files: list[Path],
+    candidate_labels: set[str],
+    label_by_output_dir: dict[Path, str],
+    require_bazel_metadata: bool,
+) -> str | None:
+    """The fresh label that an output without payloads belongs to, or None.
+
+    Its sidecar names the target, or an expected target's own directory names
+    it explicitly. Without a sidecar, only optional metadata lets the explicit
+    label or a unique fresh match name it, as for an output with payloads;
+    with required metadata such an output is a test process that died before
+    its wrapper wrote anything, which the shard check reports.
+    """
+    explicit = label_by_output_dir.get(_resolved(output_dir))
+    for metadata_file in metadata_files:
+        metadata = _load_metadata(metadata_file)
+        label = _metadata_target_label(metadata, None) if isinstance(metadata, dict) else None
+        if explicit is not None:
+            label = explicit
+        if label and label in candidate_labels:
+            return label
+    if metadata_files or require_bazel_metadata:
+        return None
+    label = explicit
+    if not label and len(candidate_labels) == 1:
+        label = next(iter(candidate_labels))
+        label_by_output_dir[_resolved(output_dir)] = label
+    return label if label and label in candidate_labels else None
+
+
 def _validate_discovered_bep_freshness(
     output_dirs: list[Path],
     freshness: BepFreshness,
@@ -2459,11 +2499,14 @@ def _validate_discovered_bep_freshness(
             continue
         metadata_files = _metadata_files(output_dir)
         if not _payload_files(output_dir) and not _msgpack_payload_files(output_dir):
-            for metadata_file in metadata_files:
-                metadata = _load_metadata(metadata_file)
-                label = _metadata_target_label(metadata, None) if isinstance(metadata, dict) else None
-                if label in candidate_labels:
+            # As for expected targets, a payload-less output is fresh and its
+            # sidecar still goes through the metadata checks.
+            label = _payloadless_output_label(output_dir, metadata_files, candidate_labels, label_by_output_dir,
+                                              require_bazel_metadata)
+            if label:
+                if metadata_files:
                     freshness.identified_labels.add(label)
+                fresh_output_dirs.append(output_dir)
             continue
         if not metadata_files and require_bazel_metadata:
             _fail(
@@ -4074,10 +4117,13 @@ def _run_doctor(args: argparse.Namespace, report: dict[str, Any]) -> int:
                     _fail(error)
                 empty = {(label, output_key_by_output_dir.get(path) or _local_test_output_key(path, testlogs_dir=testlogs_dir))
                          for path, label in empty_session_outputs.items()}
-                missing = missing_test_shards(freshness.executions, proven, freshness.identified_labels.union(expected_targets), empty)
+                missing, failed = classify_test_shards(freshness.executions, proven, freshness.identified_labels.union(expected_targets), empty)
                 if missing:
                     invocation, label, configuration, run, shard = missing[0]
                     _fail(f"fresh shard produced no test-result evidence: {label} configuration={configuration!r} run={run} shard={shard} invocation={invocation}")
+                for invocation, label, configuration, run, shard in failed:
+                    _warn(f"failed shard produced no test-result evidence: {label} configuration={configuration!r} run={run} shard={shard} "
+                          f"invocation={invocation}; its test process wrote no Test Optimization results")
         report["summary"]["payload_selection"] = dict(sorted(selection_summary.items()))
         _summary(
             "payload selection summary: "
