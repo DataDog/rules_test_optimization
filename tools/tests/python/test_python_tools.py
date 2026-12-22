@@ -2135,10 +2135,17 @@ class TestOptimizationDoctorTests(unittest.TestCase):
 
     def test_a_package_named_testlogs_under_bazel_testlogs_has_fresh_evidence(self) -> None:
         """//pkg/testlogs:target under the local testlogs root keeps its package in the evidence key."""
+        # Under a custom root, the BEP strips the path to the part after its
+        # last testlogs component, and so does the local key.
+        for layout in (("bazel-out", "k8-fastbuild", "testlogs"), ("copy", "testlogs")):
+            with self.subTest(layout=layout):
+                self._validate_a_package_named_testlogs(layout)
+
+    def _validate_a_package_named_testlogs(self, layout: tuple[str, ...]) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             config = self._write_doctor_config(root, ["//pkg/testlogs:target"])
-            top = root / "bazel-out" / "k8-fastbuild" / "testlogs"
+            top = root.joinpath(*layout)
             output = top / "pkg" / "testlogs" / "target" / "test.outputs"
             self._write_bep_root_output(output, "//pkg/testlogs:target")
             bep = root / "bep.json"

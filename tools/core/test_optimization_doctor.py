@@ -2308,14 +2308,30 @@ def _compute_local_test_output_key(output_dir: Path, testlogs_dir: Path | None) 
         # Most outputs extend the root's string; relative_to decides otherwise.
         text, prefix = str(resolved), str(root) + os.sep
         if text.startswith(prefix) and len(text) > len(prefix):
-            return _bep_test_output_key(text[len(prefix):], root_relative=True)
+            return _bep_test_output_key(_local_key_path(text, text[len(prefix):]), root_relative=True)
         try:
             relative = resolved.relative_to(root)
         except ValueError:
             pass
         else:
-            return _bep_test_output_key(str(relative), root_relative=True)
+            return _bep_test_output_key(_local_key_path(text, str(relative)), root_relative=True)
     return _bep_test_output_key(str(output_dir))
+
+
+def _local_key_path(resolved: str, relative: str) -> str:
+    """The part of an output under the configured testlogs root that its key comes from.
+
+    The BEP strips a path up to its testlogs root, or else up to its last
+    testlogs component, so the local key strips the same part, but never above
+    the configured root: a package named testlogs keeps its place under a
+    bazel-out root, and both keys agree under a custom root such as
+    /copy/testlogs.
+    """
+    relative = relative.replace("\\", "/")
+    stripped = testlogs_relative_path(resolved.replace("\\", "/"))
+    if len(stripped) < len(relative) and relative.endswith("/" + stripped):
+        return stripped
+    return relative
 
 
 class _BepOutputIndex:
