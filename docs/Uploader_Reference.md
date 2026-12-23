@@ -1166,7 +1166,7 @@ coverage correlations are preserved. A mismatch fails that source and retains
 it; other valid sources still process. Older sidecars without the service field
 retain their existing behavior.
 
-The Go macro no longer sets `DD_SERVICE`. Declare any environment the application
+The Go and Java macros no longer set `DD_SERVICE`. Declare any environment the application
 test needs through `env` or `env_inherit`; this does not select a different sync
 repository. No change to ddtest's instrumentation or payload format is required.
 
