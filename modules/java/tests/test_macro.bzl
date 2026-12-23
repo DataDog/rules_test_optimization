@@ -242,7 +242,7 @@ def _java_macro_single_service_wiring_test_impl(ctx):
     asserts.equals(env, "true", captured.env.get("DD_TEST_OPTIMIZATION_PAYLOADS_IN_FILES"))
     asserts.equals(env, "true", captured.env.get("DD_CIVISIBILITY_ENABLED"))
     asserts.equals(env, "1", captured.env.get("CUSTOM_ENV"))
-    asserts.equals(env, "java-service", captured.env.get("DD_SERVICE"))
+    asserts.equals(env, None, captured.env.get("DD_SERVICE"))
     asserts.equals(env, "com.example.tests.SampleTest", captured.test_class)
 
     # Mandatory agent_jar wires both -javaagent and runfiles.
@@ -265,7 +265,7 @@ def _java_macro_multi_service_wiring_test_impl(ctx):
         "java_macro_multi_service_target_topt_bazel_metadata.json",
         captured.env.get("DD_TEST_OPTIMIZATION_BAZEL_TARGET_METADATA_BASENAME"),
     )
-    asserts.equals(env, "java-service", captured.env.get("DD_SERVICE"))
+    asserts.equals(env, None, captured.env.get("DD_SERVICE"))
     asserts.equals(env, "com.example.tests.MultiTest", captured.test_class)
     return analysistest.end(env)
 
@@ -274,7 +274,7 @@ def _java_macro_env_none_wiring_test_impl(ctx):
     target = analysistest.target_under_test(env)
     captured = target[ToptJavaMacroCaptureInfo]
     asserts.equals(env, None, captured.env.get("CUSTOM_ENV"))
-    asserts.equals(env, "java-service", captured.env.get("DD_SERVICE"))
+    asserts.equals(env, None, captured.env.get("DD_SERVICE"))
     asserts.equals(env, "true", captured.env.get("DD_TEST_OPTIMIZATION_PAYLOADS_IN_FILES"))
     asserts.equals(env, "true", captured.env.get("DD_CIVISIBILITY_ENABLED"))
     asserts.equals(

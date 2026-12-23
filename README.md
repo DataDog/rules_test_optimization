@@ -2157,10 +2157,10 @@ args, wrapper script, etc.), but the required contract is always:
 2. Set `DD_TEST_OPTIMIZATION_PAYLOADS_IN_FILES = "true"`
 3. Write payloads to `TEST_UNDECLARED_OUTPUTS_DIR/payloads/{tests,coverage}`
 
-The Go companion preserves `DD_SERVICE`; its uploader selects the reporting
-service from validated target metadata and the matching sync context. Other
-language companions still default `DD_SERVICE` from the selected sync metadata
-service without overriding explicit values or `env = select(...)`.
+The Go and Java companions preserve `DD_SERVICE`; the uploader selects the
+reporting service from validated target metadata and the matching sync context.
+Other language companions still default `DD_SERVICE` from the selected sync
+metadata service without overriding explicit values or `env = select(...)`.
 
 ### Building a first-class companion module
 

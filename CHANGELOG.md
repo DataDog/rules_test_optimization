@@ -54,6 +54,11 @@ versioning.
   service with about 90,000 tests failed with HTTP `413`. A next page without
   a new cursor, or more than 1,000 pages, fails the sync instead of looping.
   Telemetry counts each page as a known-tests request.
+- Java instrumentation preserves the test's `DD_SERVICE` environment, as Go's
+  does. The injected default changed what the code under test read, such as a
+  service name or a metrics `service` tag, and the uploader already assigns the
+  Test Optimization service from target metadata. Tests relying on the former
+  injected default must set `DD_SERVICE` in their `env`.
 
 ### Changed
 
